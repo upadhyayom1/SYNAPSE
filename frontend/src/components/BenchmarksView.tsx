@@ -556,7 +556,7 @@ export function BenchmarksView({
                                     : '#72E1CF',
                               }}
                             >
-                              {verdict.selectedAgent === 'efficiency' ? 'Efficiency' : 'Safety'}
+                              {verdict.selectedLabel.replace(/ \(.*\)/, '')}
                             </span>
                           </div>
                         ) : (

@@ -134,9 +134,9 @@ export function JudgeDebriefPanel({
 
   const rejectedProposal = useMemo(() => {
     if (!verdict.feasible || !selectedProposal) return null;
-    return selectedProposal.agent === 'efficiency'
-      ? simulation.safetyInitial
-      : simulation.efficiencyInitial;
+    const candidates = [simulation.efficiencyInitial, simulation.safetyInitial, ...(simulation.additionalProposals ?? []), ...(simulation.revisedProposal ? [simulation.revisedProposal] : [])];
+    const runnerUp = [...verdict.scores].filter((score) => score.feasible && score.proposalId !== selectedProposal.id).sort((a, b) => b.compositeScore - a.compositeScore)[0];
+    return candidates.find((candidate) => candidate.id === runnerUp?.proposalId) ?? null;
   }, [verdict.feasible, selectedProposal, simulation]);
 
   const verdictBannerTitle = !verdict.feasible

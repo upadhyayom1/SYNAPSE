@@ -215,9 +215,7 @@ export function DebateArchive({
                                       : '#72E1CF',
                                 }}
                               >
-                                {verdict.selectedAgent === 'efficiency'
-                                  ? 'Efficiency'
-                                  : 'Safety'}
+                                {verdict.selectedLabel.replace(/ \(.*\)/, '')}
                               </span>
                             </div>
                           ) : (

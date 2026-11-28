@@ -269,9 +269,7 @@ export function OverviewDashboard({
                                         : '#72E1CF',
                                   }}
                                 >
-                                  {verdict.selectedAgent === 'efficiency'
-                                    ? 'Efficiency'
-                                    : 'Safety'}
+                                  {verdict.selectedLabel.replace(/ \(.*\)/, '')}
                                 </span>
                                 {selectedProposal?.isRevision && (
                                   <span className="text-[9px] font-mono text-[#F4F6FB] bg-[#344766] px-1 py-0.5 rounded-[1px]">
