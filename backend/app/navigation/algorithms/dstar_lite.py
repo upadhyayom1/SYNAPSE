@@ -59,14 +59,14 @@ class DStarLite(SearchAlgorithm):
     # ---------------------------------------------------------------------
     def _heuristic(self, a: Tuple[int, int]) -> float:
         ar, ac = a
-        gr, gc = self.goal
-        dr = abs(ar - gr)
-        dc = abs(ac - gc)
+        sr, sc = self.start
+        dr = abs(ar - sr)
+        dc = abs(ac - sc)
         if self.env.movement == MovementMode.FOUR_DIRECTIONS:
-            return dr + dc
+            return float(dr + dc)
         D = 1.0
         D2 = sqrt(2)
-        return D * (dr + dc) + (D2 - 2 * D) * min(dr, dc)
+        return float(D * (dr + dc) + (D2 - 2 * D) * min(dr, dc))
 
     def _calculate_key(self, s: Tuple[int, int]) -> Tuple[float, float]:
         min_g_rhs = min(self.g.get(s, INF), self.rhs.get(s, INF))
@@ -81,8 +81,9 @@ class DStarLite(SearchAlgorithm):
                 if val < min_val:
                     min_val = val
             self.rhs[s] = min_val
-        # Insert/refresh in priority queue (lazy deletion)
-        heapq.heappush(self.U, (self._calculate_key(s), s))
+        # Only insert into queue if inconsistent
+        if self.g.get(s, INF) != self.rhs.get(s, INF):
+            heapq.heappush(self.U, (self._calculate_key(s), s))
 
     def _initialize(self, env: GridEnvironment, start: Tuple[int, int], goal: Tuple[int, int]):
         self.env = env
@@ -97,6 +98,9 @@ class DStarLite(SearchAlgorithm):
 
     def _compute_shortest_path(self):
         while self.U:
+            start_key = self._calculate_key(self.start)
+            if self.U[0][0] >= start_key and self.rhs.get(self.start, INF) == self.g.get(self.start, INF):
+                break
             k_old, u = heapq.heappop(self.U)
             k_new = self._calculate_key(u)
             if k_old < k_new:
@@ -106,15 +110,11 @@ class DStarLite(SearchAlgorithm):
                 self.g[u] = self.rhs[u]
                 for pred in self.env.neighbors(u):
                     self._update_vertex(pred)
-            else:
+            elif self.g.get(u, INF) < self.rhs.get(u, INF):
                 self.g[u] = INF
                 self._update_vertex(u)
                 for pred in self.env.neighbors(u):
                     self._update_vertex(pred)
-            # termination check
-            start_key = self._calculate_key(self.start)
-            if not self.U or (self.U[0][0] >= start_key and self.rhs.get(self.start, INF) == self.g.get(self.start, INF)):
-                break
 
     def _reconstruct_path(self) -> Optional[List[Tuple[int, int]]]:
         if self.g.get(self.start, INF) == INF:

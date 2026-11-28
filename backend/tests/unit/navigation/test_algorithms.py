@@ -1,6 +1,6 @@
 import pytest
-from backend.app.navigation.grid import GridEnvironment, MovementMode
-from backend.app.navigation.algorithms import BFS, Dijkstra, AStar
+from app.navigation.grid import GridEnvironment, MovementMode
+from app.navigation.algorithms import BFS, Dijkstra, AStar
 
 
 def make_empty_grid(rows=5, cols=5, movement=MovementMode.FOUR_DIRECTIONS):

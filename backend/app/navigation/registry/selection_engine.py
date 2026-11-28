@@ -30,6 +30,7 @@ contains constructor arguments for the chosen algorithm (may be empty).
 from typing import Dict, Tuple, Any, List
 
 from .algorithm_registry import list_algorithms, get_metadata
+from .algorithm_metadata import AlgorithmMetadata
 from ..grid import GridEnvironment, MovementMode
 
 # ---------------------------------------------------------------------
