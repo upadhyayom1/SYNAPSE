@@ -30,6 +30,7 @@ import {
   ROW_LABELS,
 } from '../engine/pathfinding';
 import { GRID_SIZE_DIMENSIONS } from '../engine/presets';
+import { MAP_PALETTES, MapFloorDetail, MapObstacle, MapRobotShell } from './MapArt';
 import {
   BaselineBotGroup,
   EfficiencyBotGroup,
@@ -142,6 +143,7 @@ export function TacticalGrid({
 }: TacticalGridProps) {
   const [hovered, setHovered] = useState<Coord | null>(null);
   const [isPointerDown, setIsPointerDown] = useState(false);
+  const palette = MAP_PALETTES[activePreset.theme];
 
   const showProposals = simulation !== null && stage !== 'setup';
   const showRevised =
@@ -308,7 +310,7 @@ export function TacticalGrid({
     label: string;
     icon: typeof Square;
   }[] = [
-    { id: 'obstacle', label: 'Wall', icon: Square },
+    { id: 'obstacle', label: 'Obstacle', icon: Square },
     { id: 'erase', label: 'Erase', icon: Eraser },
     { id: 'start', label: 'Start', icon: MapPin },
     { id: 'goal', label: 'Goal', icon: Flag },
@@ -377,13 +379,16 @@ export function TacticalGrid({
       </div>
 
       {/* Main Precision SVG Tactical Grid Viewport */}
-      <div className="flex-1 min-h-0 flex items-center justify-center p-2.5 lg:p-4 overflow-hidden">
+      <div
+        className="flex-1 min-h-0 flex items-center justify-center p-2.5 lg:p-4 overflow-hidden transition-colors duration-200"
+        style={{ background: `radial-gradient(circle at 50% 45%, ${palette.alternate} 0%, ${palette.floor} 47%, #101316 100%)` }}
+      >
         <div className="w-full h-full flex items-center justify-center">
           <svg
             data-testid="tactical-grid"
             viewBox={`0 0 ${vbWidth} ${vbHeight}`}
             className="max-w-full max-h-full w-auto h-full select-none"
-            style={{ aspectRatio: `${vbWidth} / ${vbHeight}` }}
+            style={{ aspectRatio: `${vbWidth} / ${vbHeight}`, filter: `drop-shadow(0 0 12px ${palette.floor})` }}
             role="application"
             aria-label={`Interactive ${grid.cols} by ${grid.rows} RoboDebate tactical navigation grid`}
           >
@@ -459,8 +464,8 @@ export function TacticalGrid({
                 y="0"
                 width={grid.cols}
                 height={grid.rows}
-                fill="#0B0E10"
-                stroke="#343D42"
+                fill={palette.floor}
+                stroke={palette.edge}
                 strokeWidth="0.055"
               />
 
@@ -507,14 +512,8 @@ export function TacticalGrid({
                         y={r}
                         width="1"
                         height="1"
-                        fill={
-                          isObstacle
-                            ? displaySettings.showObstacleHatch
-                              ? 'url(#arena-obstacle-hatch)'
-                              : '#182026'
-                            : 'transparent'
-                        }
-                        stroke="#1E262C"
+                        fill={(r + c) % 2 === 0 ? palette.floor : palette.alternate}
+                        stroke={palette.grid}
                         strokeWidth="0.03"
                         className={
                           editable && tool !== 'select'
@@ -525,19 +524,16 @@ export function TacticalGrid({
                         onPointerEnter={() => handleCellPointerEnter(r, c)}
                       />
 
+                      {!isObstacle && <MapFloorDetail theme={activePreset.theme} x={c} y={r} />}
+
                       {/* Subtle Inset Architectural Border on Physical Obstacles */}
                       {isObstacle && (
-                        <rect
-                          x={c + 0.08}
-                          y={r + 0.08}
-                          width="0.84"
-                          height="0.84"
-                          fill="none"
-                          stroke="#3E4E57"
-                          strokeWidth="0.035"
-                          className="arena-obstacle-snap"
-                          pointerEvents="none"
-                        />
+                        <>
+                          <MapObstacle theme={activePreset.theme} x={c} y={r} />
+                          {displaySettings.showObstacleHatch && activePreset.theme === 'quarantine' && (
+                            <rect x={c + .15} y={r + .15} width=".7" height=".7" fill="url(#arena-obstacle-hatch)" opacity=".35" pointerEvents="none" />
+                          )}
+                        </>
                       )}
 
                       {/* Safety Cost Field Layer */}
@@ -906,6 +902,7 @@ export function TacticalGrid({
                           opacity={getRouteOpacity('baseline')}
                           transform={`translate(${robotStates.baseline.x}, ${robotStates.baseline.y}) rotate(${robotStates.baseline.angle})`}
                         >
+                          <MapRobotShell theme={activePreset.theme} />
                           <BaselineBotGroup
                             scale={0.85}
                             emphasized={routeFocus === 'baseline'}
@@ -918,6 +915,7 @@ export function TacticalGrid({
                           opacity={getRouteOpacity('safety')}
                           transform={`translate(${robotStates.safety.x}, ${robotStates.safety.y}) rotate(${robotStates.safety.angle})`}
                         >
+                          <MapRobotShell theme={activePreset.theme} />
                           <SafetyBotGroup
                             scale={
                               routeFocus === 'safety' ||
@@ -938,6 +936,7 @@ export function TacticalGrid({
                           opacity={getRouteOpacity('efficiency')}
                           transform={`translate(${robotStates.efficiency.x}, ${robotStates.efficiency.y}) rotate(${robotStates.efficiency.angle})`}
                         >
+                          <MapRobotShell theme={activePreset.theme} />
                           <EfficiencyBotGroup
                             scale={
                               routeFocus === 'efficiency' ||

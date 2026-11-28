@@ -25,6 +25,7 @@ import {
   getStepWeightedCost,
 } from '../engine/pathfinding';
 import { TacticalGrid, type GridLayers } from './TacticalGrid';
+import { MAP_PALETTES, MapThumbnail } from './MapArt';
 import { RobotPreviewIcon } from './TacticalRobots';
 import { AgentCommandCentre } from './mission/AgentCommandCentre';
 import { DebateChamber } from './mission/DebateChamber';
@@ -443,6 +444,38 @@ export function MissionLab({
               {/* STAGE 01: SETUP */}
               {stage === 'setup' && (
                 <div className="space-y-3.5" data-testid="stage-setup-panel">
+                  <section aria-label="Choose a map" className="space-y-2.5">
+                    <div className="flex items-end justify-between gap-2">
+                      <div>
+                        <h3 className="text-[14px] font-semibold text-[#E5E8E8]">Choose a map</h3>
+                        <p className="text-[11px] text-[#A8B1B4]">Open arenas for comparing distance, clearance, and search effort.</p>
+                      </div>
+                      <span className="text-[10px] font-mono text-[#A8B1B4]">{presets.length} SCENARIOS</span>
+                    </div>
+                    <div className="grid grid-cols-2 xl:grid-cols-3 gap-1.5">
+                      {presets.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => onSelectPreset(preset)}
+                          aria-pressed={activePreset.id === preset.id}
+                          title={`${preset.name}: ${preset.challenge}`}
+                          className={`text-left p-1.5 rounded-[4px] border transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D69A43] ${activePreset.id === preset.id ? 'border-[#D69A43] bg-[#26251f]' : 'border-[#39444B] bg-[#171C20] hover:border-[#929DA1]'}`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <div className="w-10 h-10 shrink-0 overflow-hidden border rounded-[3px]" style={{ borderColor: MAP_PALETTES[preset.theme].edge }}>
+                              <MapThumbnail preset={preset} />
+                            </div>
+                            <div className="min-w-0">
+                              <span className="block text-[10px] font-mono text-[#A8B1B4]">{preset.code}</span>
+                              <span className="block text-[11px] font-medium leading-tight text-[#E5E8E8]">{preset.name}</span>
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-[#A8B1B4]">Select a setting, then add or erase obstacles on the grid. Map art is decorative; blocked cells determine the route.</p>
+                  </section>
                   {/* Map Scenario Briefing & Topology Telemetry */}
                   <div className="p-3.5 bg-[#101316] border border-[#252D32] space-y-2.5">
                     <div className="flex items-center justify-between">
@@ -459,6 +492,9 @@ export function MissionLab({
                       </h3>
                       <p className="text-[12px] text-[#929DA1] leading-relaxed mt-1">
                         {activePreset.summary}
+                      </p>
+                      <p className="text-[11px] font-mono mt-2" style={{ color: MAP_PALETTES[activePreset.theme].accent }}>
+                        {activePreset.challenge}
                       </p>
                     </div>
 

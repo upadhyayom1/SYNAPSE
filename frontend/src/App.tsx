@@ -15,6 +15,7 @@ import type {
   SimulationResult,
 } from './types/simulation';
 import { createGridFromPreset, SCENARIO_PRESETS } from './engine/presets';
+
 import { computeClearanceMap } from './engine/pathfinding';
 import { runFullSimulation } from './engine/debateEngine';
 import {
@@ -34,6 +35,7 @@ import { AgentRegistry } from './components/AgentRegistry';
 import { SettingsView } from './components/SettingsView';
 import type { GridLayers } from './components/TacticalGrid';
 
+const DEFAULT_MAP = SCENARIO_PRESETS.find((preset) => preset.id === 'open-terrain')!;
 const SETTINGS_STORAGE_KEY = 'robodebate_settings_v1';
 
 function loadInitialSettings(): AppSettings {
@@ -97,12 +99,12 @@ export default function App() {
   const nextMissionNumRef = useRef<number>(107 + savedUserRecords.length);
 
   // Mission Lab tactical state
-  const [activePreset, setActivePreset] = useState<ScenarioPreset>(SCENARIO_PRESETS[0]);
+  const [activePreset, setActivePreset] = useState<ScenarioPreset>(DEFAULT_MAP);
   const [gridSize, setGridSize] = useState<GridPresetSize>(
     () => loadInitialSettings().defaultGridSize
   );
   const [grid, setGrid] = useState<GridConfig>(() =>
-    createGridFromPreset(SCENARIO_PRESETS[0], loadInitialSettings().defaultGridSize)
+    createGridFromPreset(DEFAULT_MAP, loadInitialSettings().defaultGridSize)
   );
   const [tool, setTool] = useState<EditorTool>('obstacle');
   const [priorities, setPriorities] = useState<MissionPriorities>(() => {
