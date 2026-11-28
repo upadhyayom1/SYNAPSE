@@ -6,8 +6,18 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI
-from pymongo import AsyncMongoClient
-from redis.asyncio import ConnectionPool, Redis
+try:
+    from pymongo import AsyncMongoClient
+except ImportError:  # pragma: no cover
+    class AsyncMongoClient:  # type: ignore
+        pass
+try:
+    from redis.asyncio import ConnectionPool, Redis
+except ImportError:  # pragma: no cover
+    class ConnectionPool:  # type: ignore
+        pass
+    class Redis:  # type: ignore
+        pass
 
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
