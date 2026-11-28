@@ -241,7 +241,7 @@ export function AgentCommandCentre({
               style={{ borderTopWidth: '2px', borderTopColor: agent.accent }}
             >
               {/* Identity Header */}
-              <div className="p-2.5 bg-[#14191D] border-b border-[#1E252A] space-y-1.5">
+              <div className="p-2.5 bg-[#141210] border-b border-[#2B251F] space-y-1.5">
                 <div className="flex items-center justify-between gap-1.5">
                   <span className="text-[9px] font-mono uppercase tracking-[0.08em] text-[#9C8C76]">
                     {agent.role === 'efficiency' ? 'UNIT 01' : 'UNIT 02'}
@@ -254,7 +254,7 @@ export function AgentCommandCentre({
                   </span>
                 </div>
                 <div className="flex items-center gap-2 min-w-0">
-                  <RobotPreviewIcon role={agent.role} size={22} />
+                  <RobotPreviewIcon role={agent.role} size={48} />
                   <div className="min-w-0">
                     <div
                       className="text-[11px] font-mono font-semibold tracking-[0.04em] leading-tight"
@@ -278,7 +278,7 @@ export function AgentCommandCentre({
 
                 {/* Progress Bar */}
                 <div className="space-y-1">
-                  <div className="h-1 bg-[#080706] border border-[#1E252A] overflow-hidden">
+                  <div className="h-1 bg-[#080706] border border-[#2B251F] overflow-hidden">
                     <div
                       className="h-full transition-all duration-100"
                       style={{
@@ -287,7 +287,7 @@ export function AgentCommandCentre({
                       }}
                     />
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] px-2 py-1.5 space-y-0.5">
+                  <div className="bg-[#080706] border border-[#2B251F] px-2 py-1.5 space-y-0.5">
                     {agent.steps.map((stepText, idx) => {
                       const done = idx < agent.stepIdx || isComplete;
                       const current = idx === agent.stepIdx && !isComplete;
@@ -335,37 +335,37 @@ export function AgentCommandCentre({
 
                 {/* Compact Technical Telemetry Grid */}
                 <div className="grid grid-cols-2 gap-1.5 pt-0.5 text-[10px] font-mono tabular-nums">
-                  <div className="bg-[#080706] border border-[#1E252A] px-2 py-1">
+                  <div className="bg-[#080706] border border-[#2B251F] px-2 py-1">
                     <span className="text-[9px] text-[#9C8C76] block">NODES EXPLORED</span>
                     <span style={{ color: agent.accent }} className="font-semibold">
                       {agent.liveNodes}
                     </span>
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] px-2 py-1">
+                  <div className="bg-[#080706] border border-[#2B251F] px-2 py-1">
                     <span className="text-[9px] text-[#9C8C76] block">CANDIDATE LEN</span>
                     <span className="text-[#F5EBD8]">
                       {agent.livePathLen !== null ? `${agent.livePathLen} stp` : 'NONE'}
                     </span>
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] px-2 py-1">
+                  <div className="bg-[#080706] border border-[#2B251F] px-2 py-1">
                     <span className="text-[9px] text-[#9C8C76] block">CLEARANCE EST</span>
                     <span className="text-[#F5EBD8]">
                       {isComplete && m ? `${m.minClearance}c / ${m.meanClearance}c` : 'SCAN...'}
                     </span>
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] px-2 py-1">
+                  <div className="bg-[#080706] border border-[#2B251F] px-2 py-1">
                     <span className="text-[9px] text-[#9C8C76] block">WEIGHTED COST</span>
                     <span className="text-[#F5EBD8]">
                       {isComplete && m ? m.weightedCost.toFixed(1) : 'CALC...'}
                     </span>
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] px-2 py-1">
+                  <div className="bg-[#080706] border border-[#2B251F] px-2 py-1">
                     <span className="text-[9px] text-[#9C8C76] block">COMPUTE TIME</span>
                     <span className="text-[#C8B99F]">
                       {isComplete && m ? `${m.computeMs.toFixed(2)} ms` : '...'}
                     </span>
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] px-2 py-1">
+                  <div className="bg-[#080706] border border-[#2B251F] px-2 py-1">
                     <span className="text-[9px] text-[#9C8C76] block">PROPOSAL</span>
                     <span
                       className={
@@ -415,7 +415,7 @@ export function AgentCommandCentre({
         >
           {/* Side-by-Side Proposal Comparison Table */}
           <div className="bg-[#090909] border border-[#3A3026] overflow-hidden">
-            <div className="px-3 py-2 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between gap-2">
+            <div className="px-3 py-2 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between gap-2">
               <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#F5EBD8]">
                 Proposal Comparison Table
               </span>
@@ -434,7 +434,7 @@ export function AgentCommandCentre({
                     <th className="py-1.5 px-2 font-medium text-[#B7AA94]">Base</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1E252A] text-[11px] font-mono tabular-nums">
+                <tbody className="divide-y divide-[#2B251F] text-[11px] font-mono tabular-nums">
                   {[
                     {
                       label: 'Distance',
@@ -530,7 +530,7 @@ export function AgentCommandCentre({
                     isFocused ? 'border-[#F5EBD8]' : 'border-[#3A3026]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#1E252A]">
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#2B251F]">
                     <div className="flex items-center gap-2 min-w-0">
                       <span
                         className="w-2 h-2 shrink-0"
@@ -566,7 +566,7 @@ export function AgentCommandCentre({
                   </div>
 
                   <div className="grid grid-cols-1 gap-1.5 text-[11px] leading-snug">
-                    <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] bg-[#080706] border border-[#1E252A] px-2 py-1">
+                    <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] bg-[#080706] border border-[#2B251F] px-2 py-1">
                       <span className="text-[#9C8C76] uppercase">Proposed Route</span>
                       <span className="text-[#F5EBD8] truncate">
                         {formatCoord(simulation.gridSnapshot.start)} →{' '}
@@ -599,7 +599,7 @@ export function AgentCommandCentre({
                       className={`h-7 px-2.5 border rounded-[2px] text-[10px] font-mono uppercase tracking-[0.05em] flex items-center gap-1.5 cursor-pointer transition-colors ${
                         isFocused
                           ? 'bg-[#29241F] border-[#F5EBD8] text-[#F5EBD8]'
-                          : 'bg-[#080706] border-[#554633] text-[#C8B99F] hover:text-[#F5EBD8] hover:border-[#4A5860]'
+                          : 'bg-[#080706] border-[#554633] text-[#C8B99F] hover:text-[#F5EBD8] hover:border-[#806B50]'
                       }`}
                     >
                       <Crosshair className="w-3 h-3" style={{ color: agent.accent }} aria-hidden="true" />

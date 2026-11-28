@@ -206,7 +206,7 @@ export function JudgeDebriefPanel({
           transition={{ duration: 0.18 }}
           className="bg-[#090909] border border-[#554633] p-3 space-y-2.5"
         >
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#1E252A]">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#2B251F]">
             <div className="flex items-center gap-2 min-w-0">
               {verdict.selectedAgent && (
                 <RobotPreviewIcon role={verdict.selectedAgent} size={20} />
@@ -235,20 +235,20 @@ export function JudgeDebriefPanel({
           {replayPose ? (
             <>
               <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px] tabular-nums">
-                <div className="bg-[#080706] border border-[#1E252A] p-2">
+                <div className="bg-[#080706] border border-[#2B251F] p-2">
                   <span className="text-[9px] text-[#9C8C76] block uppercase">CELL POS</span>
                   <span className="text-[#F5EBD8] font-semibold">
                     {formatCoord(replayPose.currentCoord)}
                   </span>
                 </div>
-                <div className="bg-[#080706] border border-[#1E252A] p-2">
+                <div className="bg-[#080706] border border-[#2B251F] p-2">
                   <span className="text-[9px] text-[#9C8C76] block uppercase">HEADING</span>
                   <span className="text-[#F5EBD8] text-[10px] flex items-center gap-1">
                     <Compass className="w-3 h-3 text-[#F7B955] shrink-0" aria-hidden="true" />
                     <span className="truncate">{replayPose.heading.split(' ')[0]}</span>
                   </span>
                 </div>
-                <div className="bg-[#080706] border border-[#1E252A] p-2">
+                <div className="bg-[#080706] border border-[#2B251F] p-2">
                   <span className="text-[9px] text-[#9C8C76] block uppercase">CLEARANCE</span>
                   <span
                     className={
@@ -275,7 +275,7 @@ export function JudgeDebriefPanel({
                     % COMPLETE
                   </span>
                 </div>
-                <div className="h-1 bg-[#080706] border border-[#1E252A] overflow-hidden">
+                <div className="h-1 bg-[#080706] border border-[#2B251F] overflow-hidden">
                   <div
                     className="h-full"
                     style={{
@@ -347,7 +347,7 @@ export function JudgeDebriefPanel({
 
         {/* Restrained Prominent Verdict Banner */}
         <div
-          className="px-3.5 py-3 bg-[#14191D] border-b border-[#3A3026] space-y-1.5"
+          className="px-3.5 py-3 bg-[#141210] border-b border-[#3A3026] space-y-1.5"
           style={{ borderLeftWidth: '3px', borderLeftColor: verdictAccent }}
         >
           <div className="flex items-center justify-between gap-2">
@@ -378,7 +378,7 @@ export function JudgeDebriefPanel({
             {criteriaChecklist.map((c) => (
               <div
                 key={c.label}
-                className="px-2 py-1 bg-[#080706] border border-[#1E252A] flex items-center justify-between gap-1"
+                className="px-2 py-1 bg-[#080706] border border-[#2B251F] flex items-center justify-between gap-1"
               >
                 <span className="text-[#C8B99F] truncate">{c.label}</span>
                 <span
@@ -409,8 +409,8 @@ export function JudgeDebriefPanel({
                     onClick={() => onChangeRouteFocus(focused ? 'all' : sc.agent)}
                     className={`w-full text-left p-2 border transition-colors cursor-pointer ${
                       isWinner
-                        ? 'bg-[#29241F] border-[#4A5860]'
-                        : 'bg-[#080706] border-[#1E252A] hover:border-[#554633]'
+                        ? 'bg-[#29241F] border-[#806B50]'
+                        : 'bg-[#080706] border-[#2B251F] hover:border-[#554633]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
@@ -455,7 +455,7 @@ export function JudgeDebriefPanel({
         aria-label="Baseline benchmark comparison"
         className="bg-[#090909] border border-[#3A3026] overflow-hidden"
       >
-        <div className="px-3 py-2 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between gap-2">
+        <div className="px-3 py-2 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between gap-2">
           <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#F5EBD8]">
             Multi-Agent vs Single-Agent Baseline
           </span>
@@ -502,7 +502,7 @@ export function JudgeDebriefPanel({
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       <span className="w-8 text-[9px] font-mono text-[#F5EBD8]">MA</span>
-                      <div className="flex-1 h-1.5 bg-[#080706] border border-[#1E252A]">
+                      <div className="flex-1 h-1.5 bg-[#080706] border border-[#2B251F]">
                         <div
                           className="h-full"
                           style={{
@@ -514,7 +514,7 @@ export function JudgeDebriefPanel({
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="w-8 text-[9px] font-mono text-[#B7AA94]">BASE</span>
-                      <div className="flex-1 h-1.5 bg-[#080706] border border-[#1E252A]">
+                      <div className="flex-1 h-1.5 bg-[#080706] border border-[#2B251F]">
                         <div
                           className="h-full bg-[#B7AA94]"
                           style={{
@@ -530,10 +530,10 @@ export function JudgeDebriefPanel({
           )}
 
           {/* Structured Benchmark Table */}
-          <div className="overflow-x-auto border border-[#1E252A] bg-[#080706]">
+          <div className="overflow-x-auto border border-[#2B251F] bg-[#080706]">
             <table className="w-full text-left border-collapse text-[10px] font-mono tabular-nums">
               <thead>
-                <tr className="border-b border-[#1E252A] text-[#9C8C76] uppercase">
+                <tr className="border-b border-[#2B251F] text-[#9C8C76] uppercase">
                   <th className="py-1.5 px-2 font-medium">Metric</th>
                   <th className="py-1.5 px-2 font-medium text-[#F5EBD8]">Multi-Agent</th>
                   <th className="py-1.5 px-2 font-medium text-[#B7AA94]">Baseline</th>
@@ -641,7 +641,7 @@ export function JudgeDebriefPanel({
           type="button"
           aria-expanded={debriefExpanded}
           onClick={() => setDebriefExpanded((v) => !v)}
-          className="w-full px-3 py-2.5 bg-[#14191D] hover:bg-[#1A2126] flex items-center justify-between gap-2 text-left cursor-pointer"
+          className="w-full px-3 py-2.5 bg-[#141210] hover:bg-[#1A2126] flex items-center justify-between gap-2 text-left cursor-pointer"
         >
           <span className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.1em] text-[#F5EBD8]">
             <FileText className="w-3.5 h-3.5 text-[#F2E4C6]" aria-hidden="true" />
@@ -654,7 +654,7 @@ export function JudgeDebriefPanel({
 
         {debriefExpanded && (
           <div className="p-3 border-t border-[#3A3026] space-y-2.5 text-[11px]">
-            <div className="grid grid-cols-2 gap-2 font-mono text-[10px] bg-[#080706] border border-[#1E252A] p-2 tabular-nums">
+            <div className="grid grid-cols-2 gap-2 font-mono text-[10px] bg-[#080706] border border-[#2B251F] p-2 tabular-nums">
               <div>
                 <span className="text-[#9C8C76] block text-[9px]">SCENARIO</span>
                 <span className="text-[#F5EBD8]">{activePreset.name}</span>
@@ -751,7 +751,7 @@ export function JudgeDebriefPanel({
           <button
             type="button"
             onClick={onRunAnotherMission}
-            className="h-8 px-2 bg-[#14191D] hover:bg-[#29241F] border border-[#3A3026] hover:border-[#806B50] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
+            className="h-8 px-2 bg-[#141210] hover:bg-[#29241F] border border-[#3A3026] hover:border-[#806B50] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
           >
             <Plus className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
             <span>Run Another Mission</span>
@@ -760,7 +760,7 @@ export function JudgeDebriefPanel({
           <button
             type="button"
             onClick={onModifyScenario}
-            className="h-8 px-2 bg-[#14191D] hover:bg-[#29241F] border border-[#3A3026] hover:border-[#806B50] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
+            className="h-8 px-2 bg-[#141210] hover:bg-[#29241F] border border-[#3A3026] hover:border-[#806B50] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
           >
             <Edit3 className="w-3 h-3 text-[#9BC5AC]" aria-hidden="true" />
             <span>Modify Scenario</span>
@@ -769,7 +769,7 @@ export function JudgeDebriefPanel({
           <button
             type="button"
             onClick={onViewCompleteDebate}
-            className="h-8 px-2 bg-[#14191D] hover:bg-[#29241F] border border-[#3A3026] hover:border-[#806B50] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
+            className="h-8 px-2 bg-[#141210] hover:bg-[#29241F] border border-[#3A3026] hover:border-[#806B50] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
           >
             <MessageSquare className="w-3 h-3 text-[#C8B99F]" aria-hidden="true" />
             <span>View Complete Debate</span>
@@ -778,7 +778,7 @@ export function JudgeDebriefPanel({
           <button
             type="button"
             onClick={onReturnToOverview}
-            className="h-8 px-2 bg-[#14191D] hover:bg-[#29241F] border border-[#3A3026] hover:border-[#806B50] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
+            className="h-8 px-2 bg-[#141210] hover:bg-[#29241F] border border-[#3A3026] hover:border-[#806B50] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
           >
             <Home className="w-3 h-3 text-[#C8B99F]" aria-hidden="true" />
             <span>Return to Overview</span>
@@ -787,7 +787,7 @@ export function JudgeDebriefPanel({
       </div>
 
       {/* Deterministic Gate Badge */}
-      <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#080706] border border-[#1E252A] text-[10px] font-mono">
+      <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#080706] border border-[#2B251F] text-[10px] font-mono">
         <span className="text-[#9C8C76]">DETERMINISTIC VERIFICATION GATE</span>
         <span
           className={`inline-flex items-center gap-1 ${

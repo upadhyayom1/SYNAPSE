@@ -1,3 +1,4 @@
+import { RobotSprite } from './RobotSprite';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
@@ -244,7 +245,7 @@ export function MissionLab({
       {/* Compact Secondary 5-Stage Mission Workflow Bar */}
       <div
         aria-label="Mission workflow stages"
-        className="h-10 shrink-0 bg-[#14191D] border-b border-[#3A3026] px-4 flex items-center justify-between gap-4 overflow-x-auto"
+        className="h-10 shrink-0 bg-[#141210] border-b border-[#3A3026] px-4 flex items-center justify-between gap-4 overflow-x-auto"
       >
         <div className="flex items-center gap-1.5 shrink-0">
           {WORKFLOW_STAGES.map((item, idx) => {
@@ -268,7 +269,7 @@ export function MissionLab({
                         ? 'bg-[#FF8B83]/15 border-[#FF8B83] text-[#F5EBD8]'
                         : 'bg-[#29241F] border-[#F7B955] text-[#F5EBD8]'
                       : isUnlocked
-                      ? 'bg-[#090909] border-[#554633] text-[#C8B99F] hover:text-[#F5EBD8] hover:border-[#4A5860]'
+                      ? 'bg-[#090909] border-[#554633] text-[#C8B99F] hover:text-[#F5EBD8] hover:border-[#806B50]'
                       : 'bg-[#080706] border-[#3A3026] text-[#9C8C76]'
                   }`}
                 >
@@ -382,7 +383,7 @@ export function MissionLab({
           className="w-full lg:w-[35%] lg:min-w-[360px] lg:max-w-[520px] shrink-0 bg-[#191715] border-t lg:border-t-0 lg:border-l border-[#3A3026] flex flex-col min-h-0"
         >
           {/* Stage Panel Header */}
-          <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between gap-2 shrink-0">
             <div>
               <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#9C8C76]">
                 STAGE {WORKFLOW_STAGES[currentRank].code} OF 05
@@ -530,7 +531,7 @@ export function MissionLab({
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#1E252A] text-[11px] font-mono tabular-nums">
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#2B251F] text-[11px] font-mono tabular-nums">
                       <div>
                         <span className="text-[9px] text-[#9C8C76] block uppercase">
                           Start → Goal
@@ -578,7 +579,7 @@ export function MissionLab({
                     </div>
                     <div className="flex flex-wrap gap-1.5 mt-3">
                       {PLANNER_NAMES.slice(0, participantCount).map((name, index) => (
-                        <span key={name} className="rounded-lg px-2 py-1 bg-[#080706] border border-[#806B50] text-[10px] text-[#F5EBD8]">{String(index + 1).padStart(2, '0')} · {name}</span>
+                        <span key={name} className="flex items-center gap-1 px-2 py-1 bg-[#080706] border border-[#806B50] text-[10px] text-[#F5EBD8]"><RobotSprite role={index === 0 ? 'efficiency' : index === 1 ? 'safety' : 'judge'} size={32} className="robot-idle" />{String(index + 1).padStart(2, '0')} · {name}</span>
                       ))}
                     </div>
                     <p className="mt-2 text-[11px] text-[#C8B99F]">Local algorithm demo: the additional robots run verified planner variants. Live LLM agents require the backend workflow.</p>
@@ -707,7 +708,7 @@ export function MissionLab({
                   </div>
 
                   {/* Competing Tactical Units Preview */}
-                  <div className="bg-[#090909] border border-[#3A3026] divide-y divide-[#1E252A]">
+                  <div className="bg-[#090909] border border-[#3A3026] divide-y divide-[#2B251F]">
                     <div className="p-2.5 flex items-center gap-2.5">
                       <RobotPreviewIcon role="efficiency" size={24} />
                       <div className="min-w-0 flex-1">
@@ -718,7 +719,7 @@ export function MissionLab({
                           <span className="text-[10px] font-mono text-[#F7B955]">A* · SOLID</span>
                         </div>
                         <p className="text-[11px] text-[#C8B99F] truncate">
-                          Shortest orthogonal route · angular directional rover
+                          Shortest orthogonal route · brass scout
                         </p>
                       </div>
                     </div>
@@ -734,7 +735,7 @@ export function MissionLab({
                           </span>
                         </div>
                         <p className="text-[11px] text-[#C8B99F] truncate">
-                          Obstacle clearance maximization · armoured hex rover
+                          Obstacle clearance maximization · ivory guardian
                         </p>
                       </div>
                     </div>

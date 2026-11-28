@@ -744,7 +744,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
-      <div className="game-shell h-screen w-screen overflow-hidden bg-[#090909] text-[#F5EBD8] flex flex-col select-none">
+      <div data-reduced-motion={settings.reducedMotion} className="game-shell h-screen w-screen overflow-hidden bg-[#090909] text-[#F5EBD8] flex flex-col select-none">
         <TopBar
           activeSection={activeSection}
           onSelectSection={setActiveSection}

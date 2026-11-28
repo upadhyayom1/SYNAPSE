@@ -200,7 +200,7 @@ export function OverviewDashboard({
           <div className="space-y-4 min-w-0">
             {/* Recent Simulation Sessions Table */}
             {records.length > 0 && <section className="bg-[#191715] border border-[#3A3026]">
-              <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between gap-2">
+              <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
                     Recent Simulation Sessions
@@ -231,7 +231,7 @@ export function OverviewDashboard({
                       <th className="py-2.5 px-4 font-medium text-right">Outcome</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#1E252A] text-[12px]">
+                  <tbody className="divide-y divide-[#2B251F] text-[12px]">
                     {recentSessions.map((record) => {
                       const { verdict, comparison, selectedProposal } = record.simulation;
                       const status = outcomeLabel(record);
@@ -317,7 +317,7 @@ export function OverviewDashboard({
 
             {/* Quick Sector Launchpad */}
             <section className="bg-[#191715] border border-[#3A3026]">
-              <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between">
+              <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between">
                 <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
                   Choose a world
                 </h2>
@@ -351,7 +351,7 @@ export function OverviewDashboard({
                       </h3>
                       <p className="text-[12px] text-[#C8B99F] mt-1 leading-relaxed">{preset.challenge}</p>
                     </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-[#1E252A] text-[10px] font-mono text-[#C8B99F] group-hover:text-[#F5EBD8]">
+                    <div className="flex items-center justify-between pt-2 border-t border-[#2B251F] text-[10px] font-mono text-[#C8B99F] group-hover:text-[#F5EBD8]">
                       <span>MIN CLEARANCE {preset.recommendedClearance}C</span>
                       <span className="flex items-center gap-1 text-[#F7B955]">
                         <Crosshair className="w-3 h-3" aria-hidden="true" />
@@ -368,7 +368,7 @@ export function OverviewDashboard({
           {records.length > 0 && <div className="space-y-4">
             {/* Agent Performance Overview */}
             <section className="bg-[#191715] border border-[#3A3026]">
-              <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between">
+              <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between">
                 <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
                   Agent Performance Overview
                 </h2>
@@ -459,14 +459,14 @@ export function OverviewDashboard({
 
             {/* Recent Debate Outcomes & Activity Log */}
             <section className="bg-[#191715] border border-[#3A3026]">
-              <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between">
+              <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between">
                 <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
                   Recent Mission Activity
                 </h2>
                 <span className="text-[10px] font-mono text-[#9C8C76]">LOG</span>
               </div>
 
-              <div className="divide-y divide-[#1E252A]">
+              <div className="divide-y divide-[#2B251F]">
                 {activityEntries.map((item) => (
                   <button
                     key={item.id}

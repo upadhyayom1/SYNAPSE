@@ -84,10 +84,10 @@ export function AgentRegistry({
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* UNIT E-01: EFFICIENCY AGENT */}
           <article className="bg-[#191715] border border-[#3A3026] flex flex-col">
-            <div className="p-4 bg-[#14191D] border-b border-[#3A3026] space-y-2">
+            <div className="p-4 bg-[#141210] border-b border-[#3A3026] space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <AgentGlyph role="efficiency" size={24} />
+                  <AgentGlyph role="efficiency" size={88} />
                   <div>
                     <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#F7B955]">
                       UNIT E-01 · SPEED OPTIMIZER
@@ -121,19 +121,19 @@ export function AgentRegistry({
 
                 {/* Live Archive Exploration Metrics */}
                 <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
-                  <div className="bg-[#080706] border border-[#1E252A] p-2.5">
+                  <div className="bg-[#080706] border border-[#2B251F] p-2.5">
                     <div className="text-[9px] text-[#9C8C76] uppercase">Avg Dist</div>
                     <div className="text-[14px] font-semibold text-[#F7B955]">
                       {unitTelemetry.effAvgDist}
                     </div>
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] p-2.5">
+                  <div className="bg-[#080706] border border-[#2B251F] p-2.5">
                     <div className="text-[9px] text-[#9C8C76] uppercase">Avg Nodes</div>
                     <div className="text-[14px] font-semibold text-[#F5EBD8]">
                       {unitTelemetry.effAvgNodes}
                     </div>
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] p-2.5">
+                  <div className="bg-[#080706] border border-[#2B251F] p-2.5">
                     <div className="text-[9px] text-[#9C8C76] uppercase">Verdicts</div>
                     <div className="text-[14px] font-semibold text-[#F5EBD8]">
                       {unitTelemetry.effWins}/{unitTelemetry.feasibleRuns}
@@ -180,10 +180,10 @@ export function AgentRegistry({
 
           {/* UNIT S-02: SAFETY AGENT */}
           <article className="bg-[#191715] border border-[#3A3026] flex flex-col">
-            <div className="p-4 bg-[#14191D] border-b border-[#3A3026] space-y-2">
+            <div className="p-4 bg-[#141210] border-b border-[#3A3026] space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <AgentGlyph role="safety" size={24} />
+                  <AgentGlyph role="safety" size={88} />
                   <div>
                     <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#9BC5AC]">
                       UNIT S-02 · CLEARANCE GUARDIAN
@@ -217,19 +217,19 @@ export function AgentRegistry({
 
                 {/* Live Archive Safety-Cost Metrics */}
                 <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
-                  <div className="bg-[#080706] border border-[#1E252A] p-2.5">
+                  <div className="bg-[#080706] border border-[#2B251F] p-2.5">
                     <div className="text-[9px] text-[#9C8C76] uppercase">Mean Clr</div>
                     <div className="text-[14px] font-semibold text-[#9BC5AC]">
                       {unitTelemetry.safAvgClr}c
                     </div>
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] p-2.5">
+                  <div className="bg-[#080706] border border-[#2B251F] p-2.5">
                     <div className="text-[9px] text-[#9C8C76] uppercase">Avg Nodes</div>
                     <div className="text-[14px] font-semibold text-[#F5EBD8]">
                       {unitTelemetry.safAvgNodes}
                     </div>
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] p-2.5">
+                  <div className="bg-[#080706] border border-[#2B251F] p-2.5">
                     <div className="text-[9px] text-[#9C8C76] uppercase">Verdicts</div>
                     <div className="text-[14px] font-semibold text-[#F5EBD8]">
                       {unitTelemetry.safWins}/{unitTelemetry.feasibleRuns}
@@ -276,10 +276,10 @@ export function AgentRegistry({
 
           {/* UNIT J-00: JUDGE AGENT */}
           <article className="bg-[#191715] border border-[#3A3026] flex flex-col">
-            <div className="p-4 bg-[#14191D] border-b border-[#3A3026] space-y-2">
+            <div className="p-4 bg-[#141210] border-b border-[#3A3026] space-y-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <AgentGlyph role="judge" size={24} />
+                  <AgentGlyph role="judge" size={88} />
                   <div>
                     <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#F2E4C6]">
                       UNIT J-00 · EVIDENCE ARBITER
@@ -313,19 +313,19 @@ export function AgentRegistry({
 
                 {/* Live Arbitration Metrics */}
                 <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums">
-                  <div className="bg-[#080706] border border-[#1E252A] p-2.5">
+                  <div className="bg-[#080706] border border-[#2B251F] p-2.5">
                     <div className="text-[9px] text-[#9C8C76] uppercase">Audited</div>
                     <div className="text-[14px] font-semibold text-[#F5EBD8]">
                       {unitTelemetry.totalRuns}
                     </div>
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] p-2.5">
+                  <div className="bg-[#080706] border border-[#2B251F] p-2.5">
                     <div className="text-[9px] text-[#9C8C76] uppercase">Revisions</div>
                     <div className="text-[14px] font-semibold text-[#F7B955]">
                       {unitTelemetry.revisions}
                     </div>
                   </div>
-                  <div className="bg-[#080706] border border-[#1E252A] p-2.5">
+                  <div className="bg-[#080706] border border-[#2B251F] p-2.5">
                     <div className="text-[9px] text-[#9C8C76] uppercase">Halted</div>
                     <div className="text-[14px] font-semibold text-[#FF8B83]">
                       {unitTelemetry.rejectedRuns}

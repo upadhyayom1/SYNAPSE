@@ -22,7 +22,7 @@ function ToggleRow({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-2.5 border-b border-[#1E252A] last:border-b-0">
+    <div className="flex items-center justify-between gap-4 py-2.5 border-b border-[#2B251F] last:border-b-0">
       <div>
         <div className="text-[13px] font-medium text-[#F5EBD8]">{label}</div>
         <div className="text-[11px] text-[#C8B99F]">{description}</div>
@@ -99,7 +99,7 @@ export function SettingsView({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Panel 1: Default Map Dimensions & Mission Priorities */}
           <section className="bg-[#191715] border border-[#3A3026]">
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026]">
+            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026]">
               <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
                 Default Map & Mission Priorities
               </h2>
@@ -217,14 +217,14 @@ export function SettingsView({
 
           {/* Panel 2: Animation Speed & Reduced Motion */}
           <section className="bg-[#191715] border border-[#3A3026]">
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026]">
+            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026]">
               <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
                 Simulation Pacing & Motion
               </h2>
             </div>
 
             <div className="p-4 space-y-3">
-              <div className="space-y-1.5 pb-2 border-b border-[#1E252A]">
+              <div className="space-y-1.5 pb-2 border-b border-[#2B251F]">
                 <span className="text-[11px] font-mono uppercase tracking-[0.08em] text-[#C8B99F] block">
                   Default Replay & Animation Speed
                 </span>
@@ -269,7 +269,7 @@ export function SettingsView({
 
           {/* Panel 3: Tactical Grid Display Preferences */}
           <section className="bg-[#191715] border border-[#3A3026] lg:col-span-2">
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026]">
+            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026]">
               <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
                 Tactical Grid & Interface Display Preferences
               </h2>

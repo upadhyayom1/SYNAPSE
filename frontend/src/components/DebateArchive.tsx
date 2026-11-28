@@ -85,7 +85,7 @@ export function DebateArchive({
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#090909]">
       {/* Top Filter & Archive Controls Bar */}
-      <div className="px-4 lg:px-6 py-3 bg-[#14191D] border-b border-[#3A3026] flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="px-4 lg:px-6 py-3 bg-[#141210] border-b border-[#3A3026] flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div>
           <h1 className="font-display text-[17px] font-semibold text-[#F5EBD8]">
             Debate Archive
@@ -143,7 +143,7 @@ export function DebateArchive({
         <section className="min-h-0 xl:overflow-y-auto border-b xl:border-b-0 xl:border-r border-[#3A3026]">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[660px]">
-              <thead className="sticky top-0 z-10 bg-[#14191D] border-b border-[#3A3026]">
+              <thead className="sticky top-0 z-10 bg-[#141210] border-b border-[#3A3026]">
                 <tr className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#9C8C76]">
                   <th className="py-2.5 px-4 font-medium">Mission ID</th>
                   <th className="py-2.5 px-3 font-medium">Map Scenario</th>
@@ -154,7 +154,7 @@ export function DebateArchive({
                   <th className="py-2.5 px-4 font-medium text-right">Outcome</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#1E252A] text-[12px]">
+              <tbody className="divide-y divide-[#2B251F] text-[12px]">
                 {filteredRecords.length === 0 ? (
                   <tr>
                     <td
@@ -279,7 +279,7 @@ export function DebateArchive({
         {activeRecord && grid && (
           <aside className="bg-[#191715] flex flex-col min-h-0 xl:overflow-hidden">
             {/* Inspector Header */}
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between gap-3 shrink-0">
+            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <div className="text-[10px] font-mono text-[#C8B99F] uppercase tracking-[0.1em]">
                   {activeRecord.missionCode} · {activeRecord.sectorCode} ·{' '}
@@ -365,7 +365,7 @@ export function DebateArchive({
                               : '#29241F'
                             : 'transparent'
                         }
-                        stroke="#1E252A"
+                        stroke="#2B251F"
                         strokeWidth={0.75}
                       />
                     ))
@@ -440,7 +440,7 @@ export function DebateArchive({
             </div>
 
             {/* Sub-tabs: Transcript vs Rubric */}
-            <div className="grid grid-cols-2 border-b border-[#3A3026] bg-[#14191D] shrink-0">
+            <div className="grid grid-cols-2 border-b border-[#3A3026] bg-[#141210] shrink-0">
               <button
                 type="button"
                 onClick={() => setInspectorTab('transcript')}
@@ -473,7 +473,7 @@ export function DebateArchive({
                     key={entry.id}
                     className="bg-[#090909] border border-[#3A3026] p-3 space-y-1.5"
                   >
-                    <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#1E252A]">
+                    <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#2B251F]">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <AgentGlyph role={entry.speaker} size={14} className="shrink-0" />
                         <span
@@ -542,7 +542,7 @@ export function DebateArchive({
                           key={sc.proposalId}
                           className={`p-2.5 border ${
                             sc.proposalId === activeRecord.simulation.verdict.selectedProposalId
-                              ? 'bg-[#29241F] border-[#4A5860]'
+                              ? 'bg-[#29241F] border-[#806B50]'
                               : 'bg-[#090909] border-[#3A3026]'
                           }`}
                         >

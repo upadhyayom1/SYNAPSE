@@ -243,7 +243,7 @@ export function BenchmarksView({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Chart 1: Interactive Grouped Comparison Bar Chart */}
           <section className="bg-[#191715] border border-[#3A3026] flex flex-col">
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026] space-y-2.5">
+            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
                   Metric Comparison by Mission
@@ -304,10 +304,10 @@ export function BenchmarksView({
                       </span>
                     </div>
 
-                    <div className="space-y-1 bg-[#080706] border border-[#1E252A] p-1.5">
+                    <div className="space-y-1 bg-[#080706] border border-[#2B251F] p-1.5">
                       <div className="flex items-center gap-2">
                         <span className="w-7 text-[9px] font-mono text-[#9BC5AC]">MA</span>
-                        <div className="flex-1 h-2 bg-[#14191D]">
+                        <div className="flex-1 h-2 bg-[#141210]">
                           <div
                             className="h-full bg-[#9BC5AC]"
                             style={{ width: `${maWidth}%` }}
@@ -316,7 +316,7 @@ export function BenchmarksView({
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="w-7 text-[9px] font-mono text-[#B7AA94]">BASE</span>
-                        <div className="flex-1 h-2 bg-[#14191D]">
+                        <div className="flex-1 h-2 bg-[#141210]">
                           <div
                             className="h-full bg-[#B7AA94]"
                             style={{ width: `${baWidth}%` }}
@@ -332,7 +332,7 @@ export function BenchmarksView({
 
           {/* Chart 2: Safety vs Efficiency Shift Vector Plot (SVG) */}
           <section className="bg-[#191715] border border-[#3A3026] flex flex-col">
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between">
+            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between">
               <div>
                 <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
                   Safety–Efficiency Trade-Off Frontier
@@ -356,7 +356,7 @@ export function BenchmarksView({
                   const val = (t * scatterData.maxClr).toFixed(1);
                   return (
                     <g key={`y-${t}`}>
-                      <line x1={52} y1={y} x2={434} y2={y} stroke="#1E252A" strokeWidth={1} />
+                      <line x1={52} y1={y} x2={434} y2={y} stroke="#2B251F" strokeWidth={1} />
                       <text
                         x={44}
                         y={y + 3}
@@ -378,7 +378,7 @@ export function BenchmarksView({
                   );
                   return (
                     <g key={`x-${t}`}>
-                      <line x1={x} y1={22} x2={x} y2={224} stroke="#1E252A" strokeWidth={1} />
+                      <line x1={x} y1={22} x2={x} y2={224} stroke="#2B251F" strokeWidth={1} />
                       <text
                         x={x}
                         y={240}
@@ -493,7 +493,7 @@ export function BenchmarksView({
 
         {/* Full Mission-by-Mission Structured Benchmark Table */}
         <section className="bg-[#191715] border border-[#3A3026]">
-          <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between">
+          <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between">
             <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
               Complete Benchmark Matrix (Multi-Agent vs. Single-Agent Baseline)
             </h2>
@@ -517,7 +517,7 @@ export function BenchmarksView({
                   <th className="py-2.5 px-4 font-medium text-right">Validity</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#1E252A] text-[12px] font-mono tabular-nums">
+              <tbody className="divide-y divide-[#2B251F] text-[12px] font-mono tabular-nums">
                 {records.map((rec) => {
                   const { verdict, selectedProposal, baselineProposal, efficiencyInitial, safetyInitial, revisedProposal } =
                     rec.simulation;

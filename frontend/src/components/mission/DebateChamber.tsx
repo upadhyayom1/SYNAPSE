@@ -221,7 +221,7 @@ export function DebateChamber({
         </div>
 
         {/* Debate Playback Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[#1E252A]">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[#2B251F]">
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -282,7 +282,7 @@ export function DebateChamber({
 
         {/* Round Inspection Filter Tabs */}
         <div
-          className="grid grid-cols-5 gap-1 pt-1.5 border-t border-[#1E252A]"
+          className="grid grid-cols-5 gap-1 pt-1.5 border-t border-[#2B251F]"
           role="tablist"
           aria-label="Debate round filter"
         >
@@ -361,9 +361,9 @@ export function DebateChamber({
                 style={{ borderLeftWidth: '2px', borderLeftColor: accent }}
               >
                 {/* Record Header */}
-                <div className="px-3 py-2 bg-[#14191D] border-b border-[#1E252A] flex items-center justify-between gap-2">
+                <div className="px-3 py-2 bg-[#141210] border-b border-[#2B251F] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <AgentGlyph role={entry.speaker} size={14} className="shrink-0" />
+                    <AgentGlyph role={entry.speaker} size={32} className="shrink-0" />
                     <span
                       className="text-[11px] font-mono font-semibold uppercase tracking-[0.04em] truncate"
                       style={{ color: accent }}
@@ -397,7 +397,7 @@ export function DebateChamber({
                       {entry.evidenceMetrics.map((m) => (
                         <div
                           key={m.label}
-                          className="bg-[#080706] border border-[#1E252A] px-2 py-1"
+                          className="bg-[#080706] border border-[#2B251F] px-2 py-1"
                         >
                           <div className="text-[9px] font-mono uppercase text-[#9C8C76] truncate">
                             {m.label}
@@ -565,7 +565,7 @@ export function DebateChamber({
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2 }}
-          className="bg-[#14191D] border border-[#554633] p-3.5 space-y-3"
+          className="bg-[#141210] border border-[#554633] p-3.5 space-y-3"
           data-testid="debate-concluded-panel"
         >
           <div className="space-y-1 font-mono">

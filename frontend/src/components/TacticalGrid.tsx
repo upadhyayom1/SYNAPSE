@@ -30,7 +30,7 @@ import {
   ROW_LABELS,
 } from '../engine/pathfinding';
 import { GRID_SIZE_DIMENSIONS } from '../engine/presets';
-import { MAP_PALETTES, MapBackdrop, MapFloorDetail, MapObstacle, MapRobotShell } from './MapArt';
+import { MAP_PALETTES, MapBackdrop, MapFloorDetail, MapObstacle } from './MapArt';
 import {
   BaselineBotGroup,
   EfficiencyBotGroup,
@@ -332,7 +332,7 @@ export function TacticalGrid({
       }}
     >
       {/* Compact Arena Telemetry Header Strip */}
-      <div className="h-9 px-4 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between gap-4 shrink-0">
+      <div className="h-9 px-4 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-2.5 text-[11px] font-mono text-[#C8B99F] min-w-0">
           <span className="text-[#F5EBD8] font-medium whitespace-nowrap">
             TACTICAL ARENA
@@ -916,17 +916,15 @@ export function TacticalGrid({
                   {robotStates && (
                     <g pointerEvents="none">
                       {robotStates.additional.map((pose, index) => pose && (
-                        <g key={simulation.additionalProposals?.[index].id ?? index} transform={`translate(${pose.x}, ${pose.y}) rotate(${pose.angle})`} opacity={routeFocus === 'all' ? .94 : .25}>
-                          <MapRobotShell theme={activePreset.theme} />
+                        <g key={simulation.additionalProposals?.[index].id ?? index} transform={`translate(${pose.x}, ${pose.y})`} opacity={routeFocus === 'all' ? .94 : .25}>
                           <ExtraBotGroup color={EXTRA_ROUTE_COLORS[index]} scale={.8} />
                         </g>
                       ))}
                       {layers.baseline && robotStates.baseline && (
                         <g
                           opacity={getRouteOpacity('baseline')}
-                          transform={`translate(${robotStates.baseline.x}, ${robotStates.baseline.y}) rotate(${robotStates.baseline.angle})`}
+                          transform={`translate(${robotStates.baseline.x}, ${robotStates.baseline.y})`}
                         >
-                          <MapRobotShell theme={activePreset.theme} />
                           <BaselineBotGroup
                             scale={0.85}
                             emphasized={routeFocus === 'baseline'}
@@ -937,9 +935,8 @@ export function TacticalGrid({
                       {layers.safety && robotStates.safety && (
                         <g
                           opacity={getRouteOpacity('safety')}
-                          transform={`translate(${robotStates.safety.x}, ${robotStates.safety.y}) rotate(${robotStates.safety.angle})`}
+                          transform={`translate(${robotStates.safety.x}, ${robotStates.safety.y})`}
                         >
-                          <MapRobotShell theme={activePreset.theme} />
                           <SafetyBotGroup
                             scale={
                               routeFocus === 'safety' ||
@@ -958,9 +955,8 @@ export function TacticalGrid({
                       {layers.efficiency && robotStates.efficiency && (
                         <g
                           opacity={getRouteOpacity('efficiency')}
-                          transform={`translate(${robotStates.efficiency.x}, ${robotStates.efficiency.y}) rotate(${robotStates.efficiency.angle})`}
+                          transform={`translate(${robotStates.efficiency.x}, ${robotStates.efficiency.y})`}
                         >
-                          <MapRobotShell theme={activePreset.theme} />
                           <EfficiencyBotGroup
                             scale={
                               routeFocus === 'efficiency' ||
@@ -1073,7 +1069,7 @@ export function TacticalGrid({
       {/* Integrated Bottom Arena Dock (2 Crisp Non-Overcrowded Instrument Rows) */}
       <div
         aria-label="Arena tool and layer dock"
-        className="bg-[#14191D] border-t border-[#3A3026] px-3 py-1.5 space-y-1.5 shrink-0"
+        className="bg-[#141210] border-t border-[#3A3026] px-3 py-1.5 space-y-1.5 shrink-0"
       >
         {/* Row 1: Map Editor Tools, Preset Selector, Grid Dimensions, and Simulation/Playback Controls */}
         <div className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5">
@@ -1247,7 +1243,7 @@ export function TacticalGrid({
         </div>
 
         {/* Row 2: Layer Overlays & Interactive Route Focus */}
-        <div className="pt-1.5 border-t border-[#1E252A] flex flex-wrap items-center justify-between gap-2">
+        <div className="pt-1.5 border-t border-[#2B251F] flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Arena layers">
             {(
               [
@@ -1271,7 +1267,7 @@ export function TacticalGrid({
                   onClick={() => onToggleLayer(item.key)}
                   className={`h-6 px-2 border rounded-[2px] text-[10px] font-mono flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#29241F] border-[#4A5860] text-[#F5EBD8]'
+                      ? 'bg-[#29241F] border-[#806B50] text-[#F5EBD8]'
                       : 'bg-[#080706] border-[#3A3026] text-[#9C8C76] hover:text-[#C8B99F]'
                   }`}
                 >

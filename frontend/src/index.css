@@ -279,3 +279,7 @@ input[type="range"].tactical-slider:focus-visible::-webkit-slider-thumb {
     animation: arenaSensorRotate 14s linear infinite;
   }
 }
+
+.game-shell[data-reduced-motion="true"] .clockwork-embers i,
+.game-shell[data-reduced-motion="true"] .clockwork-hand,
+.game-shell[data-reduced-motion="true"] .robot-idle { animation: none; }
