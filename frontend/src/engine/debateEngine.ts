@@ -298,6 +298,19 @@ export function runFullSimulation(
       verificationRecord: makeVerificationRecord(safetyInitial, 'W-Dijkstra Initial Proposal'),
     });
 
+    additionalProposals.forEach((proposal, index) => debateLog.push({
+      id: `prop-extra-fail-${index}`, phase: 'proposals', roundNumber: 1,
+      roundLabel: 'ROUND 01 — INITIAL PROPOSALS', roundCode: `R01.${index + 3}`,
+      timestampLabel: 'Planner pass', speaker: proposal.agent === 'safety' ? 'safety' : 'efficiency',
+      speakerLabel: proposal.label.replace(' (Initial)', ''),
+      associatedAgent: proposal.agent === 'safety' ? 'safety' : 'efficiency',
+      claimType: 'PROPOSAL FAILED', headline: `${proposal.label}: no eligible route`,
+      body: `${proposal.algorithm} expanded ${proposal.expandedOrder.length} nodes without a valid route to ${formatCoord(grid.goal)}.`,
+      citedCoords: [grid.start, grid.goal],
+      evidenceMetrics: [{ label: 'Expanded', value: String(proposal.expandedOrder.length) }],
+      verificationRecord: makeVerificationRecord(proposal, proposal.label),
+    }));
+
     debateLog.push({
       id: 'ver-fail',
       phase: 'verification',

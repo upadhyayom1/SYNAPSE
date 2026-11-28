@@ -197,12 +197,12 @@ export function AgentCommandCentre({
       <div className="p-2.5 bg-[#0C1427] border border-[#344766] flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#B7C6DD]">
-            AGENT COMMAND CENTRE · DUAL SOLVER SYNC
+            PLANNER RUN · {simulation.participantCount ?? 2} ROUTE STRATEGIES · LOCAL DEMO
           </div>
           <div className="text-[11px] font-mono text-[#8EA4C2] tabular-nums">
             {isComplete
-              ? 'BOTH PROPOSALS LOCKED · AWAITING DEBATE'
-              : `INDEPENDENT SEARCH ACTIVE · ${Math.round(clamped * 100)}%`}
+              ? 'PROPOSALS VERIFIED · READY TO COMPARE'
+              : `REPLAYING SEARCH VISUALIZATION · ${Math.round(clamped * 100)}%`}
           </div>
         </div>
         <button
@@ -389,6 +389,21 @@ export function AgentCommandCentre({
           );
         })}
       </div>
+
+      {(simulation.additionalProposals?.length ?? 0) > 0 && (
+        <section className="game-glass-panel p-3 space-y-2" aria-label="Additional robot proposals">
+          <h3 className="text-[11px] font-semibold text-[#F4F6FB]">Additional robot routes</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {simulation.additionalProposals?.map((proposal, index) => (
+              <div key={proposal.id} className="rounded-lg bg-[#081121] border border-[#607697] p-2" style={{ borderLeft: `3px solid ${['#C7A5FF','#FF9BC4','#B4E584','#8DCBFF','#FFB38A','#8CE6DF'][index]}` }}>
+                <div className="text-[11px] font-semibold text-[#F4F6FB]">{proposal.label.replace(' (Initial)', '')}</div>
+                <div className="text-[10px] text-[#B7C6DD]">{proposal.algorithm}</div>
+                <div className="text-[10px] font-mono text-[#F4F6FB] mt-1">{proposal.metrics ? `${proposal.metrics.distance} steps · ${proposal.metrics.minClearance}c clearance` : 'No route found'}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Once Both Agents Finish: Proposal Comparison Table + Agent Decision Cards (No Winner Declared Yet) */}
       {isComplete && (

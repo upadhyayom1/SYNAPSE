@@ -48,7 +48,7 @@ export function TopBar({
   };
 
   return (
-    <header className="h-12 shrink-0 bg-[#17233C] border-b border-[#344766] px-4 lg:px-5 flex items-center justify-between gap-4 lg:gap-8">
+    <header className="min-h-12 shrink-0 bg-[#17233C] border-b border-[#344766] px-3 lg:px-5 flex flex-wrap md:flex-nowrap items-center justify-between gap-x-3 lg:gap-x-8">
       {/* Zone 1: Single-element Brand Wordmark */}
       <button
         type="button"
@@ -65,7 +65,7 @@ export function TopBar({
       {/* Zone 2: Primary 5-Section Industrial Navigation */}
       <nav
         aria-label="Primary navigation"
-        className="flex items-center gap-1 md:gap-5 h-full overflow-x-auto"
+        className="order-3 md:order-none w-full md:w-auto flex items-center gap-1 md:gap-5 h-9 md:h-12 overflow-x-auto"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -121,18 +121,19 @@ export function TopBar({
         <button
           type="button"
           onClick={handlePrimaryCta}
+          aria-label={inSetupStage ? 'Launch simulation' : 'New mission'}
           disabled={isSimRunning}
-          className="h-8 px-3.5 bg-[#0C1427] hover:bg-[#223351] border border-[#FFC86A]/70 hover:border-[#FFC86A] text-[#F4F6FB] disabled:opacity-40 text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4F6FB]"
+          className="h-8 w-8 sm:w-auto sm:px-3.5 bg-[#0C1427] hover:bg-[#223351] border border-[#FFC86A]/70 hover:border-[#FFC86A] text-[#F4F6FB] disabled:opacity-40 text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4F6FB]"
         >
           {inSetupStage ? (
             <>
               <Play className="w-3.5 h-3.5 text-[#FFC86A] fill-current" aria-hidden="true" />
-              <span>{isSimRunning ? 'Running...' : 'Launch Simulation'}</span>
+              <span className="hidden sm:inline">{isSimRunning ? 'Running...' : 'Launch Simulation'}</span>
             </>
           ) : (
             <>
               <Plus className="w-3.5 h-3.5 text-[#FFC86A]" aria-hidden="true" />
-              <span>New Mission</span>
+              <span className="hidden sm:inline">New Mission</span>
             </>
           )}
         </button>

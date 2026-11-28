@@ -18,6 +18,34 @@ export const MAP_PALETTES: Record<ScenarioPreset['theme'], {
   quarantine: { floor: '#2a2b2c', alternate: '#323334', grid: '#4a4b4b', obstacle: '#5b4543', edge: '#bb7265', detail: '#e2a28a', accent: '#dc8f78' },
 };
 
+/** Broad painted scenery underneath the editable grid; it never changes traversability. */
+export function MapBackdrop({ theme, rows, cols }: { theme: ScenarioPreset['theme']; rows: number; cols: number }) {
+  const p = MAP_PALETTES[theme];
+  const organic = ['garden', 'orchard', 'wetland', 'dunes', 'canyon'].includes(theme);
+  return (
+    <g transform={`scale(${cols / 16} ${rows / 16})`} pointerEvents="none" aria-hidden="true">
+      <rect width="16" height="16" fill={p.floor} />
+      {organic ? (
+        <>
+          <path d="M0 2 Q3 .5 5 1.6 T10 1.1 T16 2.2 V5 Q12 4.1 9 5.3 T2 4.2 L0 4.8Z" fill={p.accent} opacity=".27" />
+          <path d="M0 11 Q4 9.6 7 11.2 T16 10.5 V14 Q12 13 9 14 T0 13Z" fill={p.detail} opacity=".2" />
+          <path d="M1 6Q5 4.6 8 6.4T15 6.1M1 9Q5 7.6 8 9.4T15 9.1" fill="none" stroke={p.detail} strokeWidth=".22" opacity=".17" />
+        </>
+      ) : (
+        <>
+          <path d="M0 2H16M0 6H16M0 10H16M0 14H16" stroke={p.detail} strokeWidth=".42" opacity=".14" />
+          <path d="M3 0V16M8 0V16M13 0V16" stroke={p.accent} strokeWidth=".25" opacity=".13" />
+          <path d="M0 0H4V2H0ZM12 14H16V16H12Z" fill={p.accent} opacity=".19" />
+        </>
+      )}
+      {theme === 'harbor' && <path d="M0 0H2V16H0ZM14 0H16V16H14Z" fill="#43869d" opacity=".36" />}
+      {theme === 'lunar' && <><circle cx="3" cy="12" r="2" fill="#a9b2c5" opacity=".14"/><circle cx="12" cy="3" r="2.5" fill="#d0d3df" opacity=".11"/></>}
+      {theme === 'plaza' && <circle cx="8" cy="8" r="4" fill="none" stroke={p.detail} strokeWidth=".55" opacity=".18" />}
+      {theme === 'circuit' && <path d="M0 8H4L5 7H10L12 5H16M2 14L5 11H13L16 8" fill="none" stroke={p.accent} strokeWidth=".22" opacity=".28" />}
+    </g>
+  );
+}
+
 export function MapObstacle({ theme, x, y }: { theme: ScenarioPreset['theme']; x: number; y: number }) {
   const p = MAP_PALETTES[theme];
   const dark = '#14202b';
