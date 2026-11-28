@@ -167,7 +167,7 @@ export function AgentCommandCentre({
       role: 'efficiency' as const,
       title: 'EFFICIENCY AGENT',
       algo: 'A* SEARCH',
-      accent: '#D69A43',
+      accent: '#FFC86A',
       prop: effProp,
       steps: EFFICIENCY_STEPS,
       stepIdx: effStepIdx,
@@ -180,7 +180,7 @@ export function AgentCommandCentre({
       role: 'safety' as const,
       title: 'SAFETY AGENT',
       algo: 'WEIGHTED DIJKSTRA',
-      accent: '#53A99A',
+      accent: '#72E1CF',
       prop: safProp,
       steps: SAFETY_STEPS,
       stepIdx: safStepIdx,
@@ -194,23 +194,23 @@ export function AgentCommandCentre({
   return (
     <div className="space-y-3" data-testid="stage-analysis-panel">
       {/* Command Centre Header Strip */}
-      <div className="p-2.5 bg-[#101316] border border-[#252D32] flex items-center justify-between gap-2">
+      <div className="p-2.5 bg-[#0C1427] border border-[#344766] flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#929DA1]">
-            AGENT COMMAND CENTRE · DUAL SOLVER SYNC
+          <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#B7C6DD]">
+            PLANNER RUN · {simulation.participantCount ?? 2} ROUTE STRATEGIES · LOCAL DEMO
           </div>
-          <div className="text-[11px] font-mono text-[#657176] tabular-nums">
+          <div className="text-[11px] font-mono text-[#8EA4C2] tabular-nums">
             {isComplete
-              ? 'BOTH PROPOSALS LOCKED · AWAITING DEBATE'
-              : `INDEPENDENT SEARCH ACTIVE · ${Math.round(clamped * 100)}%`}
+              ? 'PROPOSALS VERIFIED · READY TO COMPARE'
+              : `REPLAYING SEARCH VISUALIZATION · ${Math.round(clamped * 100)}%`}
           </div>
         </div>
         <button
           type="button"
           onClick={onReplayAnalysis}
-          className="h-7 px-2 bg-[#171C20] hover:bg-[#1D2429] border border-[#343D42] hover:border-[#D69A43] text-[10px] font-mono text-[#E5E8E8] rounded-[2px] flex items-center gap-1 shrink-0 cursor-pointer"
+          className="h-7 px-2 bg-[#17233C] hover:bg-[#223351] border border-[#415574] hover:border-[#FFC86A] text-[10px] font-mono text-[#F4F6FB] rounded-[2px] flex items-center gap-1 shrink-0 cursor-pointer"
         >
-          <RotateCcw className="w-3 h-3 text-[#D69A43]" aria-hidden="true" />
+          <RotateCcw className="w-3 h-3 text-[#FFC86A]" aria-hidden="true" />
           <span>Replay Analysis</span>
         </button>
       </div>
@@ -228,22 +228,22 @@ export function AgentCommandCentre({
           const statusColor = !isComplete
             ? agent.accent
             : agent.prop.verification.valid
-            ? '#65A982'
-            : '#D46D64';
+            ? '#7AD7A6'
+            : '#FF8B83';
 
           return (
             <section
               key={agent.role}
               aria-label={`${agent.title} — ${agent.algo}`}
-              className={`bg-[#101316] border rounded-[2px] flex flex-col overflow-hidden transition-colors ${
-                isFocused ? 'border-[#E5E8E8]' : 'border-[#252D32]'
+              className={`bg-[#0C1427] border rounded-[2px] flex flex-col overflow-hidden transition-colors ${
+                isFocused ? 'border-[#F4F6FB]' : 'border-[#344766]'
               }`}
               style={{ borderTopWidth: '2px', borderTopColor: agent.accent }}
             >
               {/* Identity Header */}
               <div className="p-2.5 bg-[#14191D] border-b border-[#1E252A] space-y-1.5">
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-[9px] font-mono uppercase tracking-[0.08em] text-[#657176]">
+                  <span className="text-[9px] font-mono uppercase tracking-[0.08em] text-[#8EA4C2]">
                     {agent.role === 'efficiency' ? 'UNIT 01' : 'UNIT 02'}
                   </span>
                   <span
@@ -262,7 +262,7 @@ export function AgentCommandCentre({
                     >
                       {agent.title}
                     </div>
-                    <div className="text-[9.5px] font-mono text-[#929DA1] leading-tight mt-0.5">
+                    <div className="text-[9.5px] font-mono text-[#B7C6DD] leading-tight mt-0.5">
                       {agent.algo}
                     </div>
                   </div>
@@ -271,14 +271,14 @@ export function AgentCommandCentre({
 
               {/* Objective & Staged Operational Thinking Progression */}
               <div className="p-2.5 space-y-2 flex-1">
-                <div className="text-[10px] text-[#929DA1] leading-snug">
-                  <span className="text-[#657176] font-mono uppercase mr-1">OBJ:</span>
+                <div className="text-[10px] text-[#B7C6DD] leading-snug">
+                  <span className="text-[#8EA4C2] font-mono uppercase mr-1">OBJ:</span>
                   {agent.details.objective}
                 </div>
 
                 {/* Progress Bar */}
                 <div className="space-y-1">
-                  <div className="h-1 bg-[#0B0E10] border border-[#1E252A] overflow-hidden">
+                  <div className="h-1 bg-[#081121] border border-[#1E252A] overflow-hidden">
                     <div
                       className="h-full transition-all duration-100"
                       style={{
@@ -287,7 +287,7 @@ export function AgentCommandCentre({
                       }}
                     />
                   </div>
-                  <div className="bg-[#0B0E10] border border-[#1E252A] px-2 py-1.5 space-y-0.5">
+                  <div className="bg-[#081121] border border-[#1E252A] px-2 py-1.5 space-y-0.5">
                     {agent.steps.map((stepText, idx) => {
                       const done = idx < agent.stepIdx || isComplete;
                       const current = idx === agent.stepIdx && !isComplete;
@@ -308,9 +308,9 @@ export function AgentCommandCentre({
                           key={stepText}
                           className={`flex items-center gap-1.5 text-[10px] font-mono leading-tight ${
                             current
-                              ? 'text-[#E5E8E8]'
+                              ? 'text-[#F4F6FB]'
                               : done
-                              ? 'text-[#929DA1]'
+                              ? 'text-[#B7C6DD]'
                               : 'text-[#4B5860]'
                           }`}
                         >
@@ -320,8 +320,8 @@ export function AgentCommandCentre({
                               color: current
                                 ? agent.accent
                                 : done
-                                ? '#65A982'
-                                : '#39444B',
+                                ? '#7AD7A6'
+                                : '#607697',
                             }}
                           >
                             {done ? '✓' : current ? '›' : '·'}
@@ -335,45 +335,45 @@ export function AgentCommandCentre({
 
                 {/* Compact Technical Telemetry Grid */}
                 <div className="grid grid-cols-2 gap-1.5 pt-0.5 text-[10px] font-mono tabular-nums">
-                  <div className="bg-[#0B0E10] border border-[#1E252A] px-2 py-1">
-                    <span className="text-[9px] text-[#657176] block">NODES EXPLORED</span>
+                  <div className="bg-[#081121] border border-[#1E252A] px-2 py-1">
+                    <span className="text-[9px] text-[#8EA4C2] block">NODES EXPLORED</span>
                     <span style={{ color: agent.accent }} className="font-semibold">
                       {agent.liveNodes}
                     </span>
                   </div>
-                  <div className="bg-[#0B0E10] border border-[#1E252A] px-2 py-1">
-                    <span className="text-[9px] text-[#657176] block">CANDIDATE LEN</span>
-                    <span className="text-[#E5E8E8]">
+                  <div className="bg-[#081121] border border-[#1E252A] px-2 py-1">
+                    <span className="text-[9px] text-[#8EA4C2] block">CANDIDATE LEN</span>
+                    <span className="text-[#F4F6FB]">
                       {agent.livePathLen !== null ? `${agent.livePathLen} stp` : 'NONE'}
                     </span>
                   </div>
-                  <div className="bg-[#0B0E10] border border-[#1E252A] px-2 py-1">
-                    <span className="text-[9px] text-[#657176] block">CLEARANCE EST</span>
-                    <span className="text-[#E5E8E8]">
+                  <div className="bg-[#081121] border border-[#1E252A] px-2 py-1">
+                    <span className="text-[9px] text-[#8EA4C2] block">CLEARANCE EST</span>
+                    <span className="text-[#F4F6FB]">
                       {isComplete && m ? `${m.minClearance}c / ${m.meanClearance}c` : 'SCAN...'}
                     </span>
                   </div>
-                  <div className="bg-[#0B0E10] border border-[#1E252A] px-2 py-1">
-                    <span className="text-[9px] text-[#657176] block">WEIGHTED COST</span>
-                    <span className="text-[#E5E8E8]">
+                  <div className="bg-[#081121] border border-[#1E252A] px-2 py-1">
+                    <span className="text-[9px] text-[#8EA4C2] block">WEIGHTED COST</span>
+                    <span className="text-[#F4F6FB]">
                       {isComplete && m ? m.weightedCost.toFixed(1) : 'CALC...'}
                     </span>
                   </div>
-                  <div className="bg-[#0B0E10] border border-[#1E252A] px-2 py-1">
-                    <span className="text-[9px] text-[#657176] block">COMPUTE TIME</span>
-                    <span className="text-[#929DA1]">
+                  <div className="bg-[#081121] border border-[#1E252A] px-2 py-1">
+                    <span className="text-[9px] text-[#8EA4C2] block">COMPUTE TIME</span>
+                    <span className="text-[#B7C6DD]">
                       {isComplete && m ? `${m.computeMs.toFixed(2)} ms` : '...'}
                     </span>
                   </div>
-                  <div className="bg-[#0B0E10] border border-[#1E252A] px-2 py-1">
-                    <span className="text-[9px] text-[#657176] block">PROPOSAL</span>
+                  <div className="bg-[#081121] border border-[#1E252A] px-2 py-1">
+                    <span className="text-[9px] text-[#8EA4C2] block">PROPOSAL</span>
                     <span
                       className={
                         !isComplete
-                          ? 'text-[#929DA1]'
+                          ? 'text-[#B7C6DD]'
                           : agent.prop.verification.valid
-                          ? 'text-[#65A982]'
-                          : 'text-[#D46D64]'
+                          ? 'text-[#7AD7A6]'
+                          : 'text-[#FF8B83]'
                       }
                     >
                       {!isComplete
@@ -390,6 +390,21 @@ export function AgentCommandCentre({
         })}
       </div>
 
+      {(simulation.additionalProposals?.length ?? 0) > 0 && (
+        <section className="game-glass-panel p-3 space-y-2" aria-label="Additional robot proposals">
+          <h3 className="text-[11px] font-semibold text-[#F4F6FB]">Additional robot routes</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {simulation.additionalProposals?.map((proposal, index) => (
+              <div key={proposal.id} className="rounded-lg bg-[#081121] border border-[#607697] p-2" style={{ borderLeft: `3px solid ${['#C7A5FF','#FF9BC4','#B4E584','#8DCBFF','#FFB38A','#8CE6DF'][index]}` }}>
+                <div className="text-[11px] font-semibold text-[#F4F6FB]">{proposal.label.replace(' (Initial)', '')}</div>
+                <div className="text-[10px] text-[#B7C6DD]">{proposal.algorithm}</div>
+                <div className="text-[10px] font-mono text-[#F4F6FB] mt-1">{proposal.metrics ? `${proposal.metrics.distance} steps · ${proposal.metrics.minClearance}c clearance` : 'No route found'}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Once Both Agents Finish: Proposal Comparison Table + Agent Decision Cards (No Winner Declared Yet) */}
       {isComplete && (
         <motion.div
@@ -399,12 +414,12 @@ export function AgentCommandCentre({
           className="space-y-3"
         >
           {/* Side-by-Side Proposal Comparison Table */}
-          <div className="bg-[#101316] border border-[#252D32] overflow-hidden">
-            <div className="px-3 py-2 bg-[#14191D] border-b border-[#252D32] flex items-center justify-between gap-2">
-              <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#E5E8E8]">
+          <div className="bg-[#0C1427] border border-[#344766] overflow-hidden">
+            <div className="px-3 py-2 bg-[#14191D] border-b border-[#344766] flex items-center justify-between gap-2">
+              <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#F4F6FB]">
                 Proposal Comparison Table
               </span>
-              <span className="text-[9px] font-mono uppercase text-[#657176]">
+              <span className="text-[9px] font-mono uppercase text-[#8EA4C2]">
                 PRE-DEBATE · NO WINNER YET
               </span>
             </div>
@@ -412,11 +427,11 @@ export function AgentCommandCentre({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[#252D32] text-[10px] font-mono uppercase text-[#657176]">
+                  <tr className="border-b border-[#344766] text-[10px] font-mono uppercase text-[#8EA4C2]">
                     <th className="py-1.5 px-3 font-medium">Metric</th>
-                    <th className="py-1.5 px-2 font-medium text-[#D69A43]">Eff (A*)</th>
-                    <th className="py-1.5 px-2 font-medium text-[#53A99A]">Saf (WD)</th>
-                    <th className="py-1.5 px-2 font-medium text-[#8B98A5]">Base</th>
+                    <th className="py-1.5 px-2 font-medium text-[#FFC86A]">Eff (A*)</th>
+                    <th className="py-1.5 px-2 font-medium text-[#72E1CF]">Saf (WD)</th>
+                    <th className="py-1.5 px-2 font-medium text-[#A9BCD8]">Base</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1E252A] text-[11px] font-mono tabular-nums">
@@ -460,16 +475,16 @@ export function AgentCommandCentre({
                     },
                   ].map((row) => (
                     <tr key={row.label}>
-                      <td className="py-1.5 px-3 font-sans text-[11px] text-[#929DA1]">
+                      <td className="py-1.5 px-3 font-sans text-[11px] text-[#B7C6DD]">
                         {row.label}
                       </td>
                       <td
                         className={`py-1.5 px-2 ${
                           row.isValidity
                             ? row.eff === 'VALID'
-                              ? 'text-[#65A982]'
-                              : 'text-[#D46D64]'
-                            : 'text-[#E5E8E8]'
+                              ? 'text-[#7AD7A6]'
+                              : 'text-[#FF8B83]'
+                            : 'text-[#F4F6FB]'
                         }`}
                       >
                         {row.eff}
@@ -478,9 +493,9 @@ export function AgentCommandCentre({
                         className={`py-1.5 px-2 ${
                           row.isValidity
                             ? row.saf === 'VALID'
-                              ? 'text-[#65A982]'
-                              : 'text-[#D46D64]'
-                            : 'text-[#E5E8E8]'
+                              ? 'text-[#7AD7A6]'
+                              : 'text-[#FF8B83]'
+                            : 'text-[#F4F6FB]'
                         }`}
                       >
                         {row.saf}
@@ -489,9 +504,9 @@ export function AgentCommandCentre({
                         className={`py-1.5 px-2 ${
                           row.isValidity
                             ? row.base === 'VALID'
-                              ? 'text-[#65A982]'
-                              : 'text-[#D46D64]'
-                            : 'text-[#8B98A5]'
+                              ? 'text-[#7AD7A6]'
+                              : 'text-[#FF8B83]'
+                            : 'text-[#A9BCD8]'
                         }`}
                       >
                         {row.base}
@@ -511,8 +526,8 @@ export function AgentCommandCentre({
               return (
                 <article
                   key={`decision-${agent.role}`}
-                  className={`bg-[#101316] border p-3 space-y-2 transition-colors ${
-                    isFocused ? 'border-[#E5E8E8]' : 'border-[#252D32]'
+                  className={`bg-[#0C1427] border p-3 space-y-2 transition-colors ${
+                    isFocused ? 'border-[#F4F6FB]' : 'border-[#344766]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#1E252A]">
@@ -522,7 +537,7 @@ export function AgentCommandCentre({
                         style={{ backgroundColor: agent.accent }}
                         aria-hidden="true"
                       />
-                      <span className="text-[12px] font-semibold text-[#E5E8E8] truncate">
+                      <span className="text-[12px] font-semibold text-[#F4F6FB] truncate">
                         {agent.title} Decision Card
                       </span>
                     </div>
@@ -530,9 +545,9 @@ export function AgentCommandCentre({
                       className={`inline-flex items-center gap-1 text-[10px] font-mono shrink-0 ${
                         v.valid
                           ? v.meetsClearanceTarget
-                            ? 'text-[#65A982]'
-                            : 'text-[#D69A43]'
-                          : 'text-[#D46D64]'
+                            ? 'text-[#7AD7A6]'
+                            : 'text-[#FFC86A]'
+                          : 'text-[#FF8B83]'
                       }`}
                     >
                       {v.valid ? (
@@ -551,29 +566,29 @@ export function AgentCommandCentre({
                   </div>
 
                   <div className="grid grid-cols-1 gap-1.5 text-[11px] leading-snug">
-                    <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] bg-[#0B0E10] border border-[#1E252A] px-2 py-1">
-                      <span className="text-[#657176] uppercase">Proposed Route</span>
-                      <span className="text-[#E5E8E8] truncate">
+                    <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] bg-[#081121] border border-[#1E252A] px-2 py-1">
+                      <span className="text-[#8EA4C2] uppercase">Proposed Route</span>
+                      <span className="text-[#F4F6FB] truncate">
                         {formatCoord(simulation.gridSnapshot.start)} →{' '}
                         {formatCoord(simulation.gridSnapshot.goal)} ({agent.details.routeSummary})
                       </span>
                     </div>
-                    <p className="text-[#929DA1]">
-                      <strong className="text-[#E5E8E8] font-medium">Characteristics: </strong>
+                    <p className="text-[#B7C6DD]">
+                      <strong className="text-[#F4F6FB] font-medium">Characteristics: </strong>
                       {agent.details.characteristics}
                     </p>
-                    <p className="text-[#929DA1]">
-                      <strong className="text-[#65A982] font-medium">Strengths: </strong>
+                    <p className="text-[#B7C6DD]">
+                      <strong className="text-[#7AD7A6] font-medium">Strengths: </strong>
                       {agent.details.strengths}
                     </p>
-                    <p className="text-[#929DA1]">
-                      <strong className="text-[#D69A43] font-medium">Trade-offs: </strong>
+                    <p className="text-[#B7C6DD]">
+                      <strong className="text-[#FFC86A] font-medium">Trade-offs: </strong>
                       {agent.details.weaknesses}
                     </p>
                   </div>
 
                   <div className="pt-1 flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono text-[#657176]">
+                    <span className="text-[10px] font-mono text-[#8EA4C2]">
                       {agent.prop.chokepoints.length > 0
                         ? `CHOKEPOINTS: ${agent.prop.chokepoints.slice(0, 2).map(formatCoord).join(', ')}`
                         : 'ZERO 1-CELL CHOKEPOINTS'}
@@ -583,8 +598,8 @@ export function AgentCommandCentre({
                       onClick={() => onChangeRouteFocus(isFocused ? 'all' : agent.role)}
                       className={`h-7 px-2.5 border rounded-[2px] text-[10px] font-mono uppercase tracking-[0.05em] flex items-center gap-1.5 cursor-pointer transition-colors ${
                         isFocused
-                          ? 'bg-[#1D2429] border-[#E5E8E8] text-[#E5E8E8]'
-                          : 'bg-[#0B0E10] border-[#343D42] text-[#929DA1] hover:text-[#E5E8E8] hover:border-[#4A5860]'
+                          ? 'bg-[#223351] border-[#F4F6FB] text-[#F4F6FB]'
+                          : 'bg-[#081121] border-[#415574] text-[#B7C6DD] hover:text-[#F4F6FB] hover:border-[#4A5860]'
                       }`}
                     >
                       <Crosshair className="w-3 h-3" style={{ color: agent.accent }} aria-hidden="true" />
@@ -600,7 +615,7 @@ export function AgentCommandCentre({
           <button
             type="button"
             onClick={onProceedToDebate}
-            className="w-full h-9 bg-[#D69A43] hover:bg-[#E0A753] text-[#0B0E10] text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="w-full h-9 bg-[#FFC86A] hover:bg-[#FFDA91] text-[#081121] text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             <span>Proceed to Debate Chamber</span>
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />

@@ -140,28 +140,28 @@ export function BenchmarksView({
   }, [feasibleRecords]);
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto bg-[#101316]">
+    <div className="flex-1 min-h-0 overflow-y-auto bg-[#0C1427]">
       <div className="max-w-[1440px] mx-auto px-4 lg:px-6 py-5 space-y-5">
         {/* Header */}
-        <section className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-[#252D32] pb-4">
+        <section className="flex flex-col md:flex-row md:items-end justify-between gap-3 border-b border-[#344766] pb-4">
           <div>
-            <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#929DA1]">
+            <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#B7C6DD]">
               PERFORMANCE & EMPIRICAL EVALUATION
             </div>
-            <h1 className="font-display text-[22px] font-semibold text-[#E5E8E8]">
+            <h1 className="font-display text-[22px] font-semibold text-[#F4F6FB]">
               Multi-Agent vs. Single-Agent Baseline Benchmarks
             </h1>
-            <p className="text-[13px] text-[#929DA1] mt-1">
+            <p className="text-[13px] text-[#B7C6DD] mt-1">
               Objective telemetry comparing Judge-selected multi-agent routes against an unweighted single-agent A* baseline, including honest latency and node-expansion overhead.
             </p>
           </div>
           <div className="flex items-center gap-4 text-[11px] font-mono shrink-0">
-            <span className="flex items-center gap-1.5 text-[#E5E8E8]">
-              <span className="w-2.5 h-2.5 bg-[#53A99A] inline-block" />
+            <span className="flex items-center gap-1.5 text-[#F4F6FB]">
+              <span className="w-2.5 h-2.5 bg-[#72E1CF] inline-block" />
               <span>Multi-Agent Debate</span>
             </span>
-            <span className="flex items-center gap-1.5 text-[#929DA1]">
-              <span className="w-2.5 h-2.5 bg-[#8B98A5] inline-block" />
+            <span className="flex items-center gap-1.5 text-[#B7C6DD]">
+              <span className="w-2.5 h-2.5 bg-[#A9BCD8] inline-block" />
               <span>Single-Agent Baseline</span>
             </span>
           </div>
@@ -169,71 +169,71 @@ export function BenchmarksView({
 
         {/* 4-Column Comparative KPI Strip */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="bg-[#171C20] border border-[#252D32] p-4 space-y-1">
-            <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#929DA1]">
+          <div className="bg-[#17233C] border border-[#344766] p-4 space-y-1">
+            <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#B7C6DD]">
               Avg Weighted Cost
             </div>
             <div className="flex items-baseline gap-2 font-mono tabular-nums">
-              <span className="text-[22px] font-semibold text-[#53A99A]">
+              <span className="text-[22px] font-semibold text-[#72E1CF]">
                 {avgMaWeightedCost.toFixed(1)}
               </span>
-              <span className="text-[12px] text-[#8B98A5]">
+              <span className="text-[12px] text-[#A9BCD8]">
                 vs {avgBaseWeightedCost.toFixed(1)}
               </span>
             </div>
-            <div className="text-[11px] font-mono text-[#65A982] tabular-nums">
+            <div className="text-[11px] font-mono text-[#7AD7A6] tabular-nums">
               {stats.avgHazardReductionPct >= 0 ? '-' : '+'}
               {Math.abs(stats.avgHazardReductionPct).toFixed(1)}% hazard cost
             </div>
           </div>
 
-          <div className="bg-[#171C20] border border-[#252D32] p-4 space-y-1">
-            <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#929DA1]">
+          <div className="bg-[#17233C] border border-[#344766] p-4 space-y-1">
+            <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#B7C6DD]">
               Avg Mean Clearance
             </div>
             <div className="flex items-baseline gap-2 font-mono tabular-nums">
-              <span className="text-[22px] font-semibold text-[#E5E8E8]">
+              <span className="text-[22px] font-semibold text-[#F4F6FB]">
                 {stats.avgMultiAgentClearance.toFixed(2)}c
               </span>
-              <span className="text-[12px] text-[#8B98A5]">
+              <span className="text-[12px] text-[#A9BCD8]">
                 vs {stats.avgBaselineClearance.toFixed(2)}c
               </span>
             </div>
-            <div className="text-[11px] font-mono text-[#929DA1] tabular-nums">
+            <div className="text-[11px] font-mono text-[#B7C6DD] tabular-nums">
               +{(stats.avgMultiAgentClearance - stats.avgBaselineClearance).toFixed(2)}c buffer gain
             </div>
           </div>
 
-          <div className="bg-[#171C20] border border-[#252D32] p-4 space-y-1">
-            <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#929DA1]">
+          <div className="bg-[#17233C] border border-[#344766] p-4 space-y-1">
+            <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#B7C6DD]">
               Avg Path Distance
             </div>
             <div className="flex items-baseline gap-2 font-mono tabular-nums">
-              <span className="text-[22px] font-semibold text-[#E5E8E8]">
+              <span className="text-[22px] font-semibold text-[#F4F6FB]">
                 {stats.avgMultiAgentDistance.toFixed(1)}
               </span>
-              <span className="text-[12px] text-[#8B98A5]">
+              <span className="text-[12px] text-[#A9BCD8]">
                 vs {stats.avgBaselineDistance.toFixed(1)} steps
               </span>
             </div>
-            <div className="text-[11px] font-mono text-[#D69A43] tabular-nums">
+            <div className="text-[11px] font-mono text-[#FFC86A] tabular-nums">
               +{(stats.avgMultiAgentDistance - stats.avgBaselineDistance).toFixed(1)} steps detour cost
             </div>
           </div>
 
-          <div className="bg-[#171C20] border border-[#252D32] p-4 space-y-1">
-            <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#929DA1]">
+          <div className="bg-[#17233C] border border-[#344766] p-4 space-y-1">
+            <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#B7C6DD]">
               Decision Latency
             </div>
             <div className="flex items-baseline gap-2 font-mono tabular-nums">
-              <span className="text-[22px] font-semibold text-[#D69A43]">
+              <span className="text-[22px] font-semibold text-[#FFC86A]">
                 {stats.avgMultiAgentLatencyMs}ms
               </span>
-              <span className="text-[12px] text-[#8B98A5]">
+              <span className="text-[12px] text-[#A9BCD8]">
                 vs {stats.avgBaselineLatencyMs}ms
               </span>
             </div>
-            <div className="text-[11px] font-mono text-[#929DA1] tabular-nums">
+            <div className="text-[11px] font-mono text-[#B7C6DD] tabular-nums">
               Debate + verification overhead
             </div>
           </div>
@@ -242,13 +242,13 @@ export function BenchmarksView({
         {/* Two-Column Visual Charts */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Chart 1: Interactive Grouped Comparison Bar Chart */}
-          <section className="bg-[#171C20] border border-[#252D32] flex flex-col">
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#252D32] space-y-2.5">
+          <section className="bg-[#17233C] border border-[#344766] flex flex-col">
+            <div className="px-4 py-3 bg-[#14191D] border-b border-[#344766] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-[14px] font-semibold text-[#E5E8E8]">
+                <h2 className="font-display text-[14px] font-semibold text-[#F4F6FB]">
                   Metric Comparison by Mission
                 </h2>
-                <span className="text-[10px] font-mono text-[#657176] uppercase">
+                <span className="text-[10px] font-mono text-[#8EA4C2] uppercase">
                   {activeMetricMeta.lowerIsBetter ? 'LOWER IS BETTER' : 'HIGHER IS BETTER'}
                 </span>
               </div>
@@ -261,8 +261,8 @@ export function BenchmarksView({
                     onClick={() => setSelectedMetric(opt.id)}
                     className={`h-7 px-2.5 border rounded-[2px] text-[10px] font-mono transition-colors cursor-pointer ${
                       selectedMetric === opt.id
-                        ? 'bg-[#1D2429] border-[#D69A43] text-[#E5E8E8]'
-                        : 'bg-[#101316] border-[#252D32] text-[#929DA1] hover:text-[#E5E8E8]'
+                        ? 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
+                        : 'bg-[#0C1427] border-[#344766] text-[#B7C6DD] hover:text-[#F4F6FB]'
                     }`}
                   >
                     {opt.label}
@@ -285,13 +285,13 @@ export function BenchmarksView({
                       <button
                         type="button"
                         onClick={() => onInspectRecord(record.id)}
-                        className="text-[#E5E8E8] hover:text-[#D69A43] cursor-pointer truncate text-left"
+                        className="text-[#F4F6FB] hover:text-[#FFC86A] cursor-pointer truncate text-left"
                       >
                         {record.missionCode} · {record.sectorCode}
                       </button>
-                      <span className="text-[#929DA1] tabular-nums shrink-0 ml-2">
+                      <span className="text-[#B7C6DD] tabular-nums shrink-0 ml-2">
                         MA{' '}
-                        <strong className={maBetter ? 'text-[#65A982]' : 'text-[#E5E8E8]'}>
+                        <strong className={maBetter ? 'text-[#7AD7A6]' : 'text-[#F4F6FB]'}>
                           {selectedMetric === 'meanClearance'
                             ? multiAgent.toFixed(2)
                             : Math.round(multiAgent * 10) / 10}
@@ -304,21 +304,21 @@ export function BenchmarksView({
                       </span>
                     </div>
 
-                    <div className="space-y-1 bg-[#0B0E10] border border-[#1E252A] p-1.5">
+                    <div className="space-y-1 bg-[#081121] border border-[#1E252A] p-1.5">
                       <div className="flex items-center gap-2">
-                        <span className="w-7 text-[9px] font-mono text-[#53A99A]">MA</span>
+                        <span className="w-7 text-[9px] font-mono text-[#72E1CF]">MA</span>
                         <div className="flex-1 h-2 bg-[#14191D]">
                           <div
-                            className="h-full bg-[#53A99A]"
+                            className="h-full bg-[#72E1CF]"
                             style={{ width: `${maWidth}%` }}
                           />
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="w-7 text-[9px] font-mono text-[#8B98A5]">BASE</span>
+                        <span className="w-7 text-[9px] font-mono text-[#A9BCD8]">BASE</span>
                         <div className="flex-1 h-2 bg-[#14191D]">
                           <div
-                            className="h-full bg-[#8B98A5]"
+                            className="h-full bg-[#A9BCD8]"
                             style={{ width: `${baWidth}%` }}
                           />
                         </div>
@@ -331,13 +331,13 @@ export function BenchmarksView({
           </section>
 
           {/* Chart 2: Safety vs Efficiency Shift Vector Plot (SVG) */}
-          <section className="bg-[#171C20] border border-[#252D32] flex flex-col">
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#252D32] flex items-center justify-between">
+          <section className="bg-[#17233C] border border-[#344766] flex flex-col">
+            <div className="px-4 py-3 bg-[#14191D] border-b border-[#344766] flex items-center justify-between">
               <div>
-                <h2 className="font-display text-[14px] font-semibold text-[#E5E8E8]">
+                <h2 className="font-display text-[14px] font-semibold text-[#F4F6FB]">
                   Safety–Efficiency Trade-Off Frontier
                 </h2>
-                <p className="text-[11px] text-[#657176]">
+                <p className="text-[11px] text-[#8EA4C2]">
                   Vector arrows trace each mission&apos;s shift from Single-Agent Baseline (square) to Multi-Agent Selection (diamond).
                 </p>
               </div>
@@ -346,7 +346,7 @@ export function BenchmarksView({
             <div className="p-4 flex-1 flex flex-col justify-center">
               <svg
                 viewBox="0 0 460 270"
-                className="w-full h-auto bg-[#0B0E10] border border-[#252D32]"
+                className="w-full h-auto bg-[#081121] border border-[#344766]"
                 role="img"
                 aria-label="Safety versus efficiency frontier scatter chart"
               >
@@ -361,7 +361,7 @@ export function BenchmarksView({
                         x={44}
                         y={y + 3}
                         textAnchor="end"
-                        fill="#657176"
+                        fill="#8EA4C2"
                         fontSize={10}
                         fontFamily="JetBrains Mono, monospace"
                       >
@@ -383,7 +383,7 @@ export function BenchmarksView({
                         x={x}
                         y={240}
                         textAnchor="middle"
-                        fill="#657176"
+                        fill="#8EA4C2"
                         fontSize={10}
                         fontFamily="JetBrains Mono, monospace"
                       >
@@ -398,7 +398,7 @@ export function BenchmarksView({
                   x={243}
                   y={258}
                   textAnchor="middle"
-                  fill="#929DA1"
+                  fill="#B7C6DD"
                   fontSize={10}
                   fontFamily="JetBrains Mono, monospace"
                 >
@@ -408,7 +408,7 @@ export function BenchmarksView({
                   x={14}
                   y={123}
                   textAnchor="middle"
-                  fill="#929DA1"
+                  fill="#B7C6DD"
                   fontSize={10}
                   fontFamily="JetBrains Mono, monospace"
                   transform="rotate(-90 14 123)"
@@ -425,7 +425,7 @@ export function BenchmarksView({
                     const y1 = 224 - (pt.baClr / scatterData.maxClr) * 202;
                     const x2 = 52 + ((pt.maDist - scatterData.minDist) / spanX) * 382;
                     const y2 = 224 - (pt.maClr / scatterData.maxClr) * 202;
-                    const color = pt.winner === 'safety' ? '#53A99A' : '#D69A43';
+                    const color = pt.winner === 'safety' ? '#72E1CF' : '#FFC86A';
 
                     const nearRightEdge = x2 > 380;
                     const labelX = nearRightEdge ? x2 - 8 : x2 + 8;
@@ -461,22 +461,22 @@ export function BenchmarksView({
                           y={y1 - 4}
                           width={8}
                           height={8}
-                          fill="#171C20"
-                          stroke="#8B98A5"
+                          fill="#17233C"
+                          stroke="#A9BCD8"
                           strokeWidth={1.5}
                         />
                         {/* Multi-Agent diamond */}
                         <polygon
                           points={`${x2},${y2 - 5.5} ${x2 + 5.5},${y2} ${x2},${y2 + 5.5} ${x2 - 5.5},${y2}`}
                           fill={color}
-                          stroke="#0B0E10"
+                          stroke="#081121"
                           strokeWidth={1}
                         />
                         <text
                           x={labelX}
                           y={labelY}
                           textAnchor={anchor}
-                          fill="#E5E8E8"
+                          fill="#F4F6FB"
                           fontSize={9}
                           fontFamily="JetBrains Mono, monospace"
                         >
@@ -492,12 +492,12 @@ export function BenchmarksView({
         </div>
 
         {/* Full Mission-by-Mission Structured Benchmark Table */}
-        <section className="bg-[#171C20] border border-[#252D32]">
-          <div className="px-4 py-3 bg-[#14191D] border-b border-[#252D32] flex items-center justify-between">
-            <h2 className="font-display text-[14px] font-semibold text-[#E5E8E8]">
+        <section className="bg-[#17233C] border border-[#344766]">
+          <div className="px-4 py-3 bg-[#14191D] border-b border-[#344766] flex items-center justify-between">
+            <h2 className="font-display text-[14px] font-semibold text-[#F4F6FB]">
               Complete Benchmark Matrix (Multi-Agent vs. Single-Agent Baseline)
             </h2>
-            <span className="text-[10px] font-mono text-[#657176] tabular-nums">
+            <span className="text-[10px] font-mono text-[#8EA4C2] tabular-nums">
               {records.length} MISSIONS LOGGED
             </span>
           </div>
@@ -505,7 +505,7 @@ export function BenchmarksView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[960px]">
               <thead>
-                <tr className="bg-[#101316] border-b border-[#252D32] text-[10px] font-mono uppercase tracking-[0.07em] text-[#657176]">
+                <tr className="bg-[#0C1427] border-b border-[#344766] text-[10px] font-mono uppercase tracking-[0.07em] text-[#8EA4C2]">
                   <th className="py-2.5 px-4 font-medium">Mission</th>
                   <th className="py-2.5 px-3 font-medium">Selected</th>
                   <th className="py-2.5 px-3 font-medium">Eff / Saf Score</th>
@@ -536,11 +536,11 @@ export function BenchmarksView({
                     <tr
                       key={rec.id}
                       onClick={() => onInspectRecord(rec.id)}
-                      className="hover:bg-[#1D2429] transition-colors cursor-pointer"
+                      className="hover:bg-[#223351] transition-colors cursor-pointer"
                     >
                       <td className="py-2.5 px-4">
-                        <div className="text-[#E5E8E8] font-medium">{rec.missionCode}</div>
-                        <div className="text-[10px] font-sans text-[#929DA1] truncate max-w-[180px]">
+                        <div className="text-[#F4F6FB] font-medium">{rec.missionCode}</div>
+                        <div className="text-[10px] font-sans text-[#B7C6DD] truncate max-w-[180px]">
                           {rec.scenarioName}
                         </div>
                       </td>
@@ -552,18 +552,18 @@ export function BenchmarksView({
                               style={{
                                 color:
                                   verdict.selectedAgent === 'efficiency'
-                                    ? '#D69A43'
-                                    : '#53A99A',
+                                    ? '#FFC86A'
+                                    : '#72E1CF',
                               }}
                             >
-                              {verdict.selectedAgent === 'efficiency' ? 'Efficiency' : 'Safety'}
+                              {verdict.selectedLabel.replace(/ \(.*\)/, '')}
                             </span>
                           </div>
                         ) : (
-                          <span className="text-[#D46D64]">Infeasible</span>
+                          <span className="text-[#FF8B83]">Infeasible</span>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-[#E5E8E8]">
+                      <td className="py-2.5 px-3 text-[#F4F6FB]">
                         {winScore
                           ? `${winScore.efficiencyScore.toFixed(0)} / ${winScore.safetyScore.toFixed(0)}`
                           : '—'}
@@ -571,11 +571,11 @@ export function BenchmarksView({
                       <td className="py-2.5 px-3">
                         {maM && baM ? (
                           <span>
-                            <span className="text-[#E5E8E8]">{maM.distance}</span>
-                            <span className="text-[#657176]"> / {baM.distance}</span>
+                            <span className="text-[#F4F6FB]">{maM.distance}</span>
+                            <span className="text-[#8EA4C2]"> / {baM.distance}</span>
                           </span>
                         ) : (
-                          <span className="text-[#657176]">—</span>
+                          <span className="text-[#8EA4C2]">—</span>
                         )}
                       </td>
                       <td className="py-2.5 px-3">
@@ -584,16 +584,16 @@ export function BenchmarksView({
                             <span
                               className={
                                 maM.minClearance > baM.minClearance
-                                  ? 'text-[#65A982]'
-                                  : 'text-[#E5E8E8]'
+                                  ? 'text-[#7AD7A6]'
+                                  : 'text-[#F4F6FB]'
                               }
                             >
                               {maM.minClearance}c
                             </span>
-                            <span className="text-[#657176]"> / {baM.minClearance}c</span>
+                            <span className="text-[#8EA4C2]"> / {baM.minClearance}c</span>
                           </span>
                         ) : (
-                          <span className="text-[#657176]">—</span>
+                          <span className="text-[#8EA4C2]">—</span>
                         )}
                       </td>
                       <td className="py-2.5 px-3">
@@ -602,34 +602,34 @@ export function BenchmarksView({
                             <span
                               className={
                                 maM.weightedCost < baM.weightedCost
-                                  ? 'text-[#53A99A]'
-                                  : 'text-[#E5E8E8]'
+                                  ? 'text-[#72E1CF]'
+                                  : 'text-[#F4F6FB]'
                               }
                             >
                               {maM.weightedCost.toFixed(1)}
                             </span>
-                            <span className="text-[#657176]"> / {baM.weightedCost.toFixed(1)}</span>
+                            <span className="text-[#8EA4C2]"> / {baM.weightedCost.toFixed(1)}</span>
                           </span>
                         ) : (
-                          <span className="text-[#657176]">—</span>
+                          <span className="text-[#8EA4C2]">—</span>
                         )}
                       </td>
                       <td className="py-2.5 px-3">
-                        <span className="text-[#E5E8E8]">{maNodes}</span>
-                        <span className="text-[#657176]"> / {baNodes}</span>
+                        <span className="text-[#F4F6FB]">{maNodes}</span>
+                        <span className="text-[#8EA4C2]"> / {baNodes}</span>
                       </td>
                       <td className="py-2.5 px-3">
-                        <span className="text-[#D69A43]">{rec.multiAgentLatencyMs}ms</span>
-                        <span className="text-[#657176]"> / {rec.baselineLatencyMs}ms</span>
+                        <span className="text-[#FFC86A]">{rec.multiAgentLatencyMs}ms</span>
+                        <span className="text-[#8EA4C2]"> / {rec.baselineLatencyMs}ms</span>
                       </td>
                       <td className="py-2.5 px-4 text-right">
                         {verdict.feasible ? (
-                          <span className="inline-flex items-center gap-1 text-[#65A982] text-[10px]">
+                          <span className="inline-flex items-center gap-1 text-[#7AD7A6] text-[10px]">
                             <Check className="w-3 h-3" aria-hidden="true" />
                             <span>VALID</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[#D46D64] text-[10px]">
+                          <span className="inline-flex items-center gap-1 text-[#FF8B83] text-[10px]">
                             <X className="w-3 h-3" aria-hidden="true" />
                             <span>NO PATH</span>
                           </span>

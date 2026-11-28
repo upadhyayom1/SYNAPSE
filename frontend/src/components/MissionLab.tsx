@@ -47,13 +47,16 @@ const STAGE_ORDER: Record<MissionStage, number> = {
   replay: 4,
 };
 
+const PLANNER_NAMES = ['Efficiency', 'Safety', 'Balance', 'Survey', 'Buffer', 'Tempo', 'Reserve', 'Scout'];
+
 interface MissionLabProps {
   presets: ScenarioPreset[];
   activePreset: ScenarioPreset;
   onSelectPreset: (preset: ScenarioPreset) => void;
   grid: GridConfig;
   gridSize: GridPresetSize;
-  onChangeGridSize: (size: GridPresetSize) => void;
+  onChangeGridSize: (size: Exclude<GridPresetSize, 'custom'>) => void;
+  onChangeGridDimensions: (rows: number, cols: number) => void;
   clearanceMap: number[][];
   tool: EditorTool;
   onSelectTool: (tool: EditorTool) => void;
@@ -62,6 +65,8 @@ interface MissionLabProps {
   onResetPreset: () => void;
   priorities: MissionPriorities;
   onChangePriorities: (next: MissionPriorities) => void;
+  participantCount: number;
+  onChangeParticipantCount: (count: number) => void;
   stage: MissionStage;
   highestStage: MissionStage;
   isRunning: boolean;
@@ -109,6 +114,7 @@ export function MissionLab({
   grid,
   gridSize,
   onChangeGridSize,
+  onChangeGridDimensions,
   clearanceMap,
   tool,
   onSelectTool,
@@ -117,6 +123,8 @@ export function MissionLab({
   onResetPreset,
   priorities,
   onChangePriorities,
+  participantCount,
+  onChangeParticipantCount,
   stage,
   highestStage,
   isRunning,
@@ -158,6 +166,11 @@ export function MissionLab({
 }: MissionLabProps) {
   const panelScrollRef = useRef<HTMLDivElement | null>(null);
   const [selectedCell, setSelectedCell] = useState<Coord | null>(null);
+  const [dimensionDraft, setDimensionDraft] = useState({ rows: String(grid.rows), cols: String(grid.cols) });
+  useEffect(() => setDimensionDraft({ rows: String(grid.rows), cols: String(grid.cols) }), [grid.rows, grid.cols]);
+  const requestedRows = Number(dimensionDraft.rows);
+  const requestedCols = Number(dimensionDraft.cols);
+  const dimensionsValid = Number.isInteger(requestedRows) && Number.isInteger(requestedCols) && requestedRows >= 8 && requestedRows <= 32 && requestedCols >= 8 && requestedCols <= 32;
 
   const highestRank = STAGE_ORDER[highestStage];
   const currentRank = STAGE_ORDER[stage];
@@ -231,7 +244,7 @@ export function MissionLab({
       {/* Compact Secondary 5-Stage Mission Workflow Bar */}
       <div
         aria-label="Mission workflow stages"
-        className="h-10 shrink-0 bg-[#14191D] border-b border-[#252D32] px-4 flex items-center justify-between gap-4 overflow-x-auto"
+        className="h-10 shrink-0 bg-[#14191D] border-b border-[#344766] px-4 flex items-center justify-between gap-4 overflow-x-auto"
       >
         <div className="flex items-center gap-1.5 shrink-0">
           {WORKFLOW_STAGES.map((item, idx) => {
@@ -249,27 +262,27 @@ export function MissionLab({
                   disabled={!isUnlocked}
                   aria-current={isCurrent ? 'step' : undefined}
                   onClick={() => onSelectStage(item.id)}
-                  className={`h-7 px-2.5 border rounded-[2px] flex items-center gap-1.5 text-[11px] font-mono tracking-[0.06em] whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#D69A43] ${
+                  className={`h-7 px-2.5 border rounded-[2px] flex items-center gap-1.5 text-[11px] font-mono tracking-[0.06em] whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFC86A] ${
                     isCurrent
                       ? isInfeasibleVerdict
-                        ? 'bg-[#D46D64]/15 border-[#D46D64] text-[#E5E8E8]'
-                        : 'bg-[#1D2429] border-[#D69A43] text-[#E5E8E8]'
+                        ? 'bg-[#FF8B83]/15 border-[#FF8B83] text-[#F4F6FB]'
+                        : 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
                       : isUnlocked
-                      ? 'bg-[#101316] border-[#343D42] text-[#929DA1] hover:text-[#E5E8E8] hover:border-[#4A5860]'
-                      : 'bg-[#0B0E10] border-[#252D32] text-[#657176]'
+                      ? 'bg-[#0C1427] border-[#415574] text-[#B7C6DD] hover:text-[#F4F6FB] hover:border-[#4A5860]'
+                      : 'bg-[#081121] border-[#344766] text-[#8EA4C2]'
                   }`}
                 >
-                  <span className="text-[10px] text-[#657176]">{item.code}</span>
+                  <span className="text-[10px] text-[#8EA4C2]">{item.code}</span>
                   <span>{item.label}</span>
                   {isDone && !isCurrent && !isInfeasibleVerdict && (
-                    <Check className="w-3 h-3 text-[#65A982]" aria-hidden="true" />
+                    <Check className="w-3 h-3 text-[#7AD7A6]" aria-hidden="true" />
                   )}
                   {isInfeasibleVerdict && (
-                    <X className="w-3 h-3 text-[#D46D64]" aria-hidden="true" />
+                    <X className="w-3 h-3 text-[#FF8B83]" aria-hidden="true" />
                   )}
                 </button>
                 {idx < WORKFLOW_STAGES.length - 1 && (
-                  <span aria-hidden="true" className="text-[#39444B] text-[10px] font-mono">
+                  <span aria-hidden="true" className="text-[#607697] text-[10px] font-mono">
                     →
                   </span>
                 )}
@@ -283,15 +296,15 @@ export function MissionLab({
             <button
               type="button"
               onClick={onSkipToVerdict}
-              className="h-7 px-2.5 border border-[#D69A43]/60 bg-[#D69A43]/10 text-[#D69A43] hover:text-[#E5E8E8] text-[11px] font-mono rounded-[2px] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="h-7 px-2.5 border border-[#FFC86A]/60 bg-[#FFC86A]/10 text-[#FFC86A] hover:text-[#F4F6FB] text-[11px] font-mono rounded-[2px] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <FastForward className="w-3 h-3" aria-hidden="true" />
               <span>Skip to Verdict</span>
             </button>
           ) : (
-            <div className="hidden md:flex items-center gap-2 text-[11px] font-mono text-[#929DA1] whitespace-nowrap tabular-nums">
-              <span className="text-[#E5E8E8]">{activePreset.name}</span>
-              <span aria-hidden="true" className="text-[#39444B]">
+            <div className="hidden md:flex items-center gap-2 text-[11px] font-mono text-[#B7C6DD] whitespace-nowrap tabular-nums">
+              <span className="text-[#F4F6FB]">{activePreset.name}</span>
+              <span aria-hidden="true" className="text-[#607697]">
                 ·
               </span>
               <span>
@@ -299,12 +312,12 @@ export function MissionLab({
               </span>
               {simulation && (
                 <>
-                  <span aria-hidden="true" className="text-[#39444B]">
+                  <span aria-hidden="true" className="text-[#607697]">
                     ·
                   </span>
                   <span
                     className={
-                      simulation.verdict.feasible ? 'text-[#65A982]' : 'text-[#D46D64]'
+                      simulation.verdict.feasible ? 'text-[#7AD7A6]' : 'text-[#FF8B83]'
                     }
                   >
                     {simulation.verdict.feasible ? 'VERIFIED' : 'INFEASIBLE'}
@@ -324,6 +337,7 @@ export function MissionLab({
             grid={grid}
             gridSize={gridSize}
             onChangeGridSize={onChangeGridSize}
+            onChangeGridDimensions={onChangeGridDimensions}
             presets={presets}
             activePreset={activePreset}
             onSelectPreset={onSelectPreset}
@@ -365,15 +379,15 @@ export function MissionLab({
         {/* Right 35% Contextual Tactical Information Panel */}
         <aside
           aria-label="Mission stage information panel"
-          className="w-full lg:w-[35%] lg:min-w-[360px] lg:max-w-[520px] shrink-0 bg-[#171C20] border-t lg:border-t-0 lg:border-l border-[#252D32] flex flex-col min-h-0"
+          className="w-full lg:w-[35%] lg:min-w-[360px] lg:max-w-[520px] shrink-0 bg-[#17233C] border-t lg:border-t-0 lg:border-l border-[#344766] flex flex-col min-h-0"
         >
           {/* Stage Panel Header */}
-          <div className="px-4 py-3 bg-[#14191D] border-b border-[#252D32] flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 py-3 bg-[#14191D] border-b border-[#344766] flex items-center justify-between gap-2 shrink-0">
             <div>
-              <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#657176]">
+              <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#8EA4C2]">
                 STAGE {WORKFLOW_STAGES[currentRank].code} OF 05
               </div>
-              <h2 className="font-display text-[15px] font-semibold text-[#E5E8E8]">
+              <h2 className="font-display text-[15px] font-semibold text-[#F4F6FB]">
                 {stage === 'setup'
                   ? 'Mission Setup & Priorities'
                   : stage === 'analysis'
@@ -390,7 +404,7 @@ export function MissionLab({
               <button
                 type="button"
                 onClick={onModifyScenario}
-                className="h-7 px-2.5 bg-[#101316] hover:bg-[#1D2429] border border-[#252D32] text-[10px] font-mono text-[#929DA1] hover:text-[#E5E8E8] rounded-[2px] cursor-pointer whitespace-nowrap"
+                className="h-7 px-2.5 bg-[#0C1427] hover:bg-[#223351] border border-[#344766] text-[10px] font-mono text-[#B7C6DD] hover:text-[#F4F6FB] rounded-[2px] cursor-pointer whitespace-nowrap"
               >
                 Edit Setup
               </button>
@@ -399,22 +413,22 @@ export function MissionLab({
 
           {/* Persistent Selected / Highlighted Cell Telemetry Inspector */}
           {cellInspection && (
-            <div className="px-4 py-2 bg-[#0B0E10] border-b border-[#252D32] flex items-center justify-between gap-2 text-[10px] font-mono shrink-0">
+            <div className="px-4 py-2 bg-[#081121] border-b border-[#344766] flex items-center justify-between gap-2 text-[10px] font-mono shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <Crosshair className="w-3 h-3 text-[#D69A43] shrink-0" aria-hidden="true" />
-                <span className="text-[#E5E8E8] font-semibold">
+                <Crosshair className="w-3 h-3 text-[#FFC86A] shrink-0" aria-hidden="true" />
+                <span className="text-[#F4F6FB] font-semibold">
                   {formatCoord(cellInspection.coord)}
                 </span>
-                <span className="text-[#657176] truncate">{cellInspection.terrain}</span>
+                <span className="text-[#8EA4C2] truncate">{cellInspection.terrain}</span>
                 {!cellInspection.isObs && (
-                  <span className="text-[#53A99A] tabular-nums shrink-0">
+                  <span className="text-[#72E1CF] tabular-nums shrink-0">
                     CLR {cellInspection.clr}c · COST {cellInspection.stepCost.toFixed(1)}
                   </span>
                 )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {cellInspection.routesThrough.length > 0 && (
-                  <span className="text-[#929DA1]">
+                  <span className="text-[#B7C6DD]">
                     [{cellInspection.routesThrough.join('/')}]
                   </span>
                 )}
@@ -425,7 +439,7 @@ export function MissionLab({
                     onHighlightCoord(null);
                   }}
                   aria-label="Clear cell selection"
-                  className="text-[#657176] hover:text-[#E5E8E8] cursor-pointer"
+                  className="text-[#8EA4C2] hover:text-[#F4F6FB] cursor-pointer"
                 >
                   ×
                 </button>
@@ -447,12 +461,12 @@ export function MissionLab({
                   <section aria-label="Choose a map" className="space-y-2.5">
                     <div className="flex items-end justify-between gap-2">
                       <div>
-                        <h3 className="text-[14px] font-semibold text-[#E5E8E8]">Choose a map</h3>
+                        <h3 className="text-[14px] font-semibold text-[#F4F6FB]">Choose a map</h3>
                         <p className="text-[11px] text-[#A8B1B4]">Open arenas for comparing distance, clearance, and search effort.</p>
                       </div>
                       <span className="text-[10px] font-mono text-[#A8B1B4]">{presets.length} SCENARIOS</span>
                     </div>
-                    <div className="grid grid-cols-2 xl:grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-2 gap-2">
                       {presets.map((preset) => (
                         <button
                           key={preset.id}
@@ -460,15 +474,16 @@ export function MissionLab({
                           onClick={() => onSelectPreset(preset)}
                           aria-pressed={activePreset.id === preset.id}
                           title={`${preset.name}: ${preset.challenge}`}
-                          className={`text-left p-1.5 rounded-[4px] border transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D69A43] ${activePreset.id === preset.id ? 'border-[#D69A43] bg-[#26251f]' : 'border-[#39444B] bg-[#171C20] hover:border-[#929DA1]'}`}
+                          className={`text-left p-2 rounded-xl border transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FFC86A] ${activePreset.id === preset.id ? 'border-[#FFC86A] bg-[#26251f]' : 'border-[#607697] bg-[#17233C] hover:border-[#B7C6DD]'}`}
                         >
                           <div className="flex items-center gap-2">
-                            <div className="w-10 h-10 shrink-0 overflow-hidden border rounded-[3px]" style={{ borderColor: MAP_PALETTES[preset.theme].edge }}>
+                            <div className="w-16 h-16 shrink-0 overflow-hidden border-2 rounded-lg" style={{ borderColor: MAP_PALETTES[preset.theme].edge }}>
                               <MapThumbnail preset={preset} />
                             </div>
                             <div className="min-w-0">
                               <span className="block text-[10px] font-mono text-[#A8B1B4]">{preset.code}</span>
-                              <span className="block text-[11px] font-medium leading-tight text-[#E5E8E8]">{preset.name}</span>
+                              <span className="block text-[12px] font-semibold leading-tight text-[#F4F6FB]">{preset.name}</span>
+                              <span className="block text-[10px] leading-tight mt-1 text-[#A8B1B4]">{preset.challenge}</span>
                             </div>
                           </div>
                         </button>
@@ -476,21 +491,38 @@ export function MissionLab({
                     </div>
                     <p className="text-[11px] text-[#A8B1B4]">Select a setting, then add or erase obstacles on the grid. Map art is decorative; blocked cells determine the route.</p>
                   </section>
+                  <section className="game-glass-panel p-3.5" aria-label="Arena dimensions">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <h3 className="text-[13px] font-semibold text-[#F4F6FB]">Arena size</h3>
+                      <span className="text-[10px] font-mono text-[#A8B1B4]">8–32 CELLS PER SIDE</span>
+                    </div>
+                    <div className="flex items-end gap-2">
+                      <label className="text-[11px] text-[#A8B1B4] flex-1">Rows
+                        <input type="number" min="8" max="32" step="1" value={dimensionDraft.rows} onChange={(event) => setDimensionDraft((prev) => ({ ...prev, rows: event.target.value }))} className="game-input block w-full mt-1" />
+                      </label>
+                      <span className="pb-2 text-[#A8B1B4]">×</span>
+                      <label className="text-[11px] text-[#A8B1B4] flex-1">Columns
+                        <input type="number" min="8" max="32" step="1" value={dimensionDraft.cols} onChange={(event) => setDimensionDraft((prev) => ({ ...prev, cols: event.target.value }))} className="game-input block w-full mt-1" />
+                      </label>
+                      <button type="button" disabled={!dimensionsValid || isRunning || (requestedRows === grid.rows && requestedCols === grid.cols)} onClick={() => onChangeGridDimensions(requestedRows, requestedCols)} className="game-button h-9 px-3 text-[11px] disabled:opacity-40">Apply</button>
+                    </div>
+                    {!dimensionsValid && <p className="mt-2 text-[11px] text-[#FF8B83]">Enter whole numbers from 8 to 32.</p>}
+                  </section>
                   {/* Map Scenario Briefing & Topology Telemetry */}
-                  <div className="p-3.5 bg-[#101316] border border-[#252D32] space-y-2.5">
+                  <div className="p-3.5 bg-[#0C1427] border border-[#344766] space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#D69A43]">
+                      <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#FFC86A]">
                         {activePreset.code} · ACTIVE SCENARIO
                       </span>
-                      <span className="text-[10px] font-mono text-[#657176] tabular-nums">
+                      <span className="text-[10px] font-mono text-[#8EA4C2] tabular-nums">
                         {grid.cols}×{grid.rows} GRID
                       </span>
                     </div>
                     <div>
-                      <h3 className="font-display text-[16px] font-semibold text-[#E5E8E8]">
+                      <h3 className="font-display text-[16px] font-semibold text-[#F4F6FB]">
                         {activePreset.name}
                       </h3>
-                      <p className="text-[12px] text-[#929DA1] leading-relaxed mt-1">
+                      <p className="text-[12px] text-[#B7C6DD] leading-relaxed mt-1">
                         {activePreset.summary}
                       </p>
                       <p className="text-[11px] font-mono mt-2" style={{ color: MAP_PALETTES[activePreset.theme].accent }}>
@@ -500,42 +532,62 @@ export function MissionLab({
 
                     <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#1E252A] text-[11px] font-mono tabular-nums">
                       <div>
-                        <span className="text-[9px] text-[#657176] block uppercase">
+                        <span className="text-[9px] text-[#8EA4C2] block uppercase">
                           Start → Goal
                         </span>
-                        <span className="text-[#E5E8E8]">
+                        <span className="text-[#F4F6FB]">
                           {formatCoord(grid.start)} → {formatCoord(grid.goal)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[9px] text-[#657176] block uppercase">
+                        <span className="text-[9px] text-[#8EA4C2] block uppercase">
                           Obstacles / Open
                         </span>
-                        <span className="text-[#E5E8E8]">
+                        <span className="text-[#F4F6FB]">
                           {obstacleCount} blk / {openCells} open
                         </span>
                       </div>
                       <div>
-                        <span className="text-[9px] text-[#657176] block uppercase">
+                        <span className="text-[9px] text-[#8EA4C2] block uppercase">
                           Movement Rules
                         </span>
-                        <span className="text-[#929DA1]">4-Dir Orthogonal</span>
+                        <span className="text-[#B7C6DD]">4-Dir Orthogonal</span>
                       </div>
                       <div>
-                        <span className="text-[9px] text-[#657176] block uppercase">
+                        <span className="text-[9px] text-[#8EA4C2] block uppercase">
                           Grid Geometry
                         </span>
-                        <span className="text-[#929DA1]">
+                        <span className="text-[#B7C6DD]">
                           {grid.cols} cols × {grid.rows} rows
                         </span>
                       </div>
                     </div>
                   </div>
 
+                  <section className="game-glass-panel p-3.5" aria-label="Planner participants">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-[13px] font-semibold text-[#F4F6FB]">Robot participants</h3>
+                        <p className="text-[11px] text-[#B7C6DD]">Each robot runs an independent route strategy.</p>
+                      </div>
+                      <div className="flex items-center gap-1.5" role="group" aria-label="Number of robot participants">
+                        <button type="button" aria-label="Remove robot participant" disabled={participantCount <= 2} onClick={() => onChangeParticipantCount(participantCount - 1)} className="game-input w-8 text-lg disabled:opacity-35">−</button>
+                        <output className="w-7 text-center font-display text-lg font-bold text-[#FFC86A]">{participantCount}</output>
+                        <button type="button" aria-label="Add robot participant" disabled={participantCount >= 8} onClick={() => onChangeParticipantCount(participantCount + 1)} className="game-input w-8 text-lg disabled:opacity-35">+</button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-3">
+                      {PLANNER_NAMES.slice(0, participantCount).map((name, index) => (
+                        <span key={name} className="rounded-lg px-2 py-1 bg-[#081121] border border-[#607697] text-[10px] text-[#F4F6FB]">{String(index + 1).padStart(2, '0')} · {name}</span>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-[11px] text-[#B7C6DD]">Local algorithm demo: the additional robots run verified planner variants. Live LLM agents require the backend workflow.</p>
+                  </section>
+
                   {/* Priority Configuration Module */}
-                  <div className="p-3.5 bg-[#101316] border border-[#252D32] space-y-3">
+                  <div className="p-3.5 bg-[#0C1427] border border-[#344766] space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#929DA1]">
+                      <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#B7C6DD]">
                         Priority Configuration
                       </span>
                       <div className="flex items-center gap-1">
@@ -554,7 +606,7 @@ export function MissionLab({
                                 minClearanceTarget: q.clr,
                               })
                             }
-                            className="px-1.5 py-0.5 text-[10px] font-mono bg-[#171C20] hover:bg-[#1D2429] border border-[#252D32] text-[#929DA1] hover:text-[#E5E8E8] rounded-[2px] cursor-pointer"
+                            className="px-1.5 py-0.5 text-[10px] font-mono bg-[#17233C] hover:bg-[#223351] border border-[#344766] text-[#B7C6DD] hover:text-[#F4F6FB] rounded-[2px] cursor-pointer"
                           >
                             {q.label}
                           </button>
@@ -565,10 +617,10 @@ export function MissionLab({
                     {/* Segmented Priority Balance Bar + Slider */}
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-                        <span className="text-[#D69A43]">
+                        <span className="text-[#FFC86A]">
                           EFFICIENCY {priorities.efficiencyWeight}%
                         </span>
-                        <span className="text-[#53A99A]">SAFETY {safetyWeight}%</span>
+                        <span className="text-[#72E1CF]">SAFETY {safetyWeight}%</span>
                       </div>
 
                       <div className="grid grid-cols-10 gap-1" aria-hidden="true">
@@ -576,7 +628,7 @@ export function MissionLab({
                           <div
                             key={idx}
                             className={`h-2 ${
-                              idx < effSegments ? 'bg-[#D69A43]' : 'bg-[#53A99A]'
+                              idx < effSegments ? 'bg-[#FFC86A]' : 'bg-[#72E1CF]'
                             }`}
                           />
                         ))}
@@ -605,7 +657,7 @@ export function MissionLab({
                     {/* Min Clearance Target & Debate Round Cap */}
                     <div className="grid grid-cols-2 gap-2.5 pt-1">
                       <div className="space-y-1">
-                        <span className="text-[9px] font-mono uppercase text-[#657176] block">
+                        <span className="text-[9px] font-mono uppercase text-[#8EA4C2] block">
                           Min Clearance Target
                         </span>
                         <div className="grid grid-cols-3 gap-1">
@@ -618,8 +670,8 @@ export function MissionLab({
                               }
                               className={`h-7 border rounded-[2px] text-[11px] font-mono cursor-pointer ${
                                 priorities.minClearanceTarget === clr
-                                  ? 'bg-[#1D2429] border-[#53A99A] text-[#E5E8E8]'
-                                  : 'bg-[#0B0E10] border-[#252D32] text-[#657176] hover:text-[#929DA1]'
+                                  ? 'bg-[#223351] border-[#72E1CF] text-[#F4F6FB]'
+                                  : 'bg-[#081121] border-[#344766] text-[#8EA4C2] hover:text-[#B7C6DD]'
                               }`}
                             >
                               {clr}c
@@ -629,7 +681,7 @@ export function MissionLab({
                       </div>
 
                       <div className="space-y-1">
-                        <span className="text-[9px] font-mono uppercase text-[#657176] block">
+                        <span className="text-[9px] font-mono uppercase text-[#8EA4C2] block">
                           Revision Policy
                         </span>
                         <div className="grid grid-cols-3 gap-1">
@@ -642,8 +694,8 @@ export function MissionLab({
                               }
                               className={`h-7 border rounded-[2px] text-[11px] font-mono cursor-pointer ${
                                 priorities.maxDebateRounds === r
-                                  ? 'bg-[#1D2429] border-[#D69A43] text-[#E5E8E8]'
-                                  : 'bg-[#0B0E10] border-[#252D32] text-[#657176] hover:text-[#929DA1]'
+                                  ? 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
+                                  : 'bg-[#081121] border-[#344766] text-[#8EA4C2] hover:text-[#B7C6DD]'
                               }`}
                             >
                               R{r}
@@ -655,17 +707,17 @@ export function MissionLab({
                   </div>
 
                   {/* Competing Tactical Units Preview */}
-                  <div className="bg-[#101316] border border-[#252D32] divide-y divide-[#1E252A]">
+                  <div className="bg-[#0C1427] border border-[#344766] divide-y divide-[#1E252A]">
                     <div className="p-2.5 flex items-center gap-2.5">
                       <RobotPreviewIcon role="efficiency" size={24} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between">
-                          <span className="text-[12px] font-medium text-[#E5E8E8]">
+                          <span className="text-[12px] font-medium text-[#F4F6FB]">
                             Efficiency Bot
                           </span>
-                          <span className="text-[10px] font-mono text-[#D69A43]">A* · SOLID</span>
+                          <span className="text-[10px] font-mono text-[#FFC86A]">A* · SOLID</span>
                         </div>
-                        <p className="text-[11px] text-[#929DA1] truncate">
+                        <p className="text-[11px] text-[#B7C6DD] truncate">
                           Shortest orthogonal route · angular directional rover
                         </p>
                       </div>
@@ -674,14 +726,14 @@ export function MissionLab({
                       <RobotPreviewIcon role="safety" size={24} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between">
-                          <span className="text-[12px] font-medium text-[#E5E8E8]">
+                          <span className="text-[12px] font-medium text-[#F4F6FB]">
                             Safety Bot
                           </span>
-                          <span className="text-[10px] font-mono text-[#53A99A]">
+                          <span className="text-[10px] font-mono text-[#72E1CF]">
                             W-DIJKSTRA · RAIL
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#929DA1] truncate">
+                        <p className="text-[11px] text-[#B7C6DD] truncate">
                           Obstacle clearance maximization · armoured hex rover
                         </p>
                       </div>
@@ -690,14 +742,14 @@ export function MissionLab({
                       <RobotPreviewIcon role="baseline" size={24} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between">
-                          <span className="text-[12px] font-medium text-[#E5E8E8]">
+                          <span className="text-[12px] font-medium text-[#F4F6FB]">
                             Baseline Bot
                           </span>
-                          <span className="text-[10px] font-mono text-[#8B98A5]">
+                          <span className="text-[10px] font-mono text-[#A9BCD8]">
                             STATIC · DASHED
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#929DA1] truncate">
+                        <p className="text-[11px] text-[#B7C6DD] truncate">
                           Conventional single-agent comparison reference
                         </p>
                       </div>
@@ -707,7 +759,7 @@ export function MissionLab({
                   <button
                     type="button"
                     onClick={onLaunchSimulation}
-                    className="w-full h-9 bg-[#D69A43] hover:bg-[#E0A753] text-[#0B0E10] text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full h-9 bg-[#FFC86A] hover:bg-[#FFDA91] text-[#081121] text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <span>Launch Multi-Agent Analysis</span>
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />

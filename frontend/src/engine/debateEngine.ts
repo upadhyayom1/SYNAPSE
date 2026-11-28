@@ -153,11 +153,12 @@ function scoreCandidates(
   });
 }
 
-function generateRunId(grid: GridConfig, priorities: MissionPriorities): string {
+function generateRunId(grid: GridConfig, priorities: MissionPriorities, participantCount: number): string {
   let hash = 2166136261;
   hash ^= grid.start.row * 31 + grid.start.col;
   hash ^= grid.goal.row * 17 + grid.goal.col;
   hash ^= priorities.efficiencyWeight * 7 + priorities.minClearanceTarget * 13;
+  hash ^= participantCount * 97;
   for (let r = 0; r < grid.rows; r++) {
     for (let c = 0; c < grid.cols; c++) {
       if (grid.obstacles[r][c]) {
@@ -171,11 +172,15 @@ function generateRunId(grid: GridConfig, priorities: MissionPriorities): string 
 
 export function runFullSimulation(
   inputGrid: GridConfig,
-  priorities: MissionPriorities
+  priorities: MissionPriorities,
+  participantCount = 2
 ): SimulationResult {
+  if (!Number.isInteger(participantCount) || participantCount < 2 || participantCount > 8) {
+    throw new RangeError('Planner participants must be between 2 and 8.');
+  }
   const grid = cloneGrid(inputGrid);
   const clearanceMap = computeClearanceMap(grid);
-  const runId = generateRunId(grid, priorities);
+  const runId = generateRunId(grid, priorities, participantCount);
 
   // 1. Independent Pathfinding Proposals
   const effSearch = runAStar(grid, clearanceMap, 0);
@@ -218,6 +223,22 @@ export function runFullSimulation(
     baseSearch
   );
 
+  const extraStrategies = [
+    { id: 'balance', label: 'Balance Agent', algorithm: 'Clearance A* · light penalty', penalty: 0.65, role: 'efficiency' as const, planner: 'astar' },
+    { id: 'survey', label: 'Survey Agent', algorithm: 'Clearance A* · medium penalty', penalty: 1.3, role: 'safety' as const, planner: 'astar' },
+    { id: 'buffer', label: 'Buffer Agent', algorithm: 'Weighted Dijkstra · high clearance', penalty: 4.6, role: 'safety' as const, planner: 'dijkstra' },
+    { id: 'tempo', label: 'Tempo Agent', algorithm: 'Clearance A* · low penalty', penalty: 0.3, role: 'efficiency' as const, planner: 'astar' },
+    { id: 'reserve', label: 'Reserve Agent', algorithm: 'Weighted Dijkstra · moderate clearance', penalty: 1.9, role: 'safety' as const, planner: 'dijkstra' },
+    { id: 'scout', label: 'Scout Agent', algorithm: 'Clearance A* · high penalty', penalty: 2.4, role: 'efficiency' as const, planner: 'astar' },
+  ];
+  const additionalProposals = extraStrategies.slice(0, participantCount - 2).map((strategy) => buildProposal(
+    `${strategy.id}-r1`, strategy.role, `${strategy.label} (Initial)`, strategy.algorithm, false,
+    grid, clearanceMap, priorities.minClearanceTarget,
+    strategy.planner === 'astar'
+      ? runAStar(grid, clearanceMap, strategy.penalty)
+      : runWeightedDijkstra(grid, clearanceMap, strategy.penalty)
+  ));
+
   const makeVerificationRecord = (
     prop: AgentProposal,
     label: string
@@ -234,7 +255,7 @@ export function runFullSimulation(
   const debateLog: DebateEntry[] = [];
 
   // Handle Infeasible Case Immediately & Honestly
-  if (!efficiencyInitial.verification.valid && !safetyInitial.verification.valid) {
+  if (![efficiencyInitial, safetyInitial, ...additionalProposals].some((proposal) => proposal.verification.valid)) {
     debateLog.push({
       id: 'prop-eff-fail',
       phase: 'proposals',
@@ -277,6 +298,19 @@ export function runFullSimulation(
       verificationRecord: makeVerificationRecord(safetyInitial, 'W-Dijkstra Initial Proposal'),
     });
 
+    additionalProposals.forEach((proposal, index) => debateLog.push({
+      id: `prop-extra-fail-${index}`, phase: 'proposals', roundNumber: 1,
+      roundLabel: 'ROUND 01 — INITIAL PROPOSALS', roundCode: `R01.${index + 3}`,
+      timestampLabel: 'Planner pass', speaker: proposal.agent === 'safety' ? 'safety' : 'efficiency',
+      speakerLabel: proposal.label.replace(' (Initial)', ''),
+      associatedAgent: proposal.agent === 'safety' ? 'safety' : 'efficiency',
+      claimType: 'PROPOSAL FAILED', headline: `${proposal.label}: no eligible route`,
+      body: `${proposal.algorithm} expanded ${proposal.expandedOrder.length} nodes without a valid route to ${formatCoord(grid.goal)}.`,
+      citedCoords: [grid.start, grid.goal],
+      evidenceMetrics: [{ label: 'Expanded', value: String(proposal.expandedOrder.length) }],
+      verificationRecord: makeVerificationRecord(proposal, proposal.label),
+    }));
+
     debateLog.push({
       id: 'ver-fail',
       phase: 'verification',
@@ -291,7 +325,7 @@ export function runFullSimulation(
       body: `Both candidate proposals returned empty routes between ${formatCoord(grid.start)} and ${formatCoord(grid.goal)}. Debate arbitration is halted to prevent invalid path selection.`,
       citedCoords: [grid.start, grid.goal],
       evidenceMetrics: [
-        { label: 'Valid Candidates', value: '0 / 2', tone: 'error' },
+        { label: 'Valid Candidates', value: `0 / ${participantCount}`, tone: 'error' },
         { label: 'Baseline Valid', value: 'NO', tone: 'error' },
       ],
       verificationRecord: {
@@ -308,11 +342,14 @@ export function runFullSimulation(
 
     return {
       runId,
+      mode: 'algorithm_demo',
+      participantCount,
       gridSnapshot: grid,
       priorities: { ...priorities },
       clearanceMap,
       efficiencyInitial,
       safetyInitial,
+      additionalProposals,
       revisedProposal: null,
       baselineProposal,
       selectedProposal: null,
@@ -323,13 +360,13 @@ export function runFullSimulation(
         selectedAgent: null,
         selectedLabel: 'No Feasible Proposal Found',
         rationaleHeadline: 'No feasible proposal satisfies map connectivity constraints',
-        rationaleBody: `Both Efficiency (A*) and Safety (Weighted Dijkstra) independently confirmed ${formatCoord(grid.goal)} is unreachable from ${formatCoord(grid.start)}. The deterministic gate blocked verdict fabrication.`,
+        rationaleBody: `All ${participantCount} planner passes confirmed ${formatCoord(grid.goal)} is unreachable from ${formatCoord(grid.start)}. The deterministic gate blocked route selection.`,
         deterministicCheckPassed: false,
         scores: [],
       },
       comparison: {
         outcome: 'infeasible',
-        summaryHeadline: 'Infeasible Scenario — Both Multi-Agent & Baseline Confirmed Unreachable',
+        summaryHeadline: 'Infeasible Scenario — All Planners & Baseline Confirmed Unreachable',
         summaryDetail:
           'Deterministic path verification prevented invalid route claims across both the multi-agent arena and single-agent baseline.',
         distanceDelta: null,
@@ -417,6 +454,25 @@ export function runFullSimulation(
       },
     ],
     verificationRecord: makeVerificationRecord(safetyInitial, 'W-Dijkstra Initial Proposal'),
+  });
+
+  additionalProposals.forEach((proposal, index) => {
+    const m = proposal.metrics;
+    debateLog.push({
+      id: `prop-extra-${index}`, phase: 'proposals', roundNumber: 1,
+      roundLabel: 'ROUND 01 — INITIAL PROPOSALS', roundCode: `R01.${index + 3}`,
+      timestampLabel: 'Planner pass', speaker: proposal.agent === 'safety' ? 'safety' : 'efficiency', speakerLabel: proposal.label.replace(' (Initial)', ''),
+      associatedAgent: proposal.agent === 'safety' ? 'safety' : 'efficiency', claimType: m ? 'INITIAL PROPOSAL' : 'PROPOSAL FAILED',
+      headline: m ? `${proposal.label}: ${m.distance} steps, ${m.minClearance}c minimum clearance` : `${proposal.label}: no eligible route`,
+      body: m ? `${proposal.algorithm} independently expanded ${m.nodesExpanded} nodes. Verification recorded ${m.weightedCost} weighted cost and ${m.turnsCount} turns.` : 'The independent planner pass returned no valid route.',
+      citedCoords: [grid.start, grid.goal],
+      evidenceMetrics: m ? [
+        { label: 'Distance', value: `${m.distance} steps` },
+        { label: 'Min Clearance', value: `${m.minClearance}c` },
+        { label: 'Expanded', value: `${m.nodesExpanded}` },
+      ] : [{ label: 'Route', value: 'UNAVAILABLE', tone: 'error' }],
+      verificationRecord: makeVerificationRecord(proposal, proposal.label),
+    });
   });
 
   let revisedProposal: AgentProposal | null = null;
@@ -685,19 +741,54 @@ export function runFullSimulation(
       speaker: 'verifier',
       speakerLabel: 'Verification Engine',
       claimType: 'VERIFICATION RECORD',
-      headline: `All ${revisedProposal ? 3 : 2} candidate proposals verified — zero collisions, bounds compliant`,
-      body: `Deterministic audit locked ${revisedProposal ? '3' : '2'} collision-free trajectories between ${formatCoord(grid.start)} and ${formatCoord(grid.goal)}. Distance spread is ${effM.distance}–${safM.distance} steps; weighted hazard cost spread is ${Math.min(effM.weightedCost, safM.weightedCost).toFixed(1)}–${Math.max(effM.weightedCost, safM.weightedCost).toFixed(1)}.`,
+      headline: `${2 + additionalProposals.length + (revisedProposal ? 1 : 0)} candidate proposals evaluated against route constraints`,
+      body: `Deterministic audit checked candidate trajectories between ${formatCoord(grid.start)} and ${formatCoord(grid.goal)}. Distance spread is ${effM.distance}–${safM.distance} steps for the two lead planners; every candidate retains its own verification record.`,
       citedCoords: topChokepoints.slice(0, 2),
       evidenceMetrics: [
-        { label: 'Candidates Verified', value: `${revisedProposal ? '3 / 3' : '2 / 2'}`, tone: 'positive' },
+        { label: 'Candidates Verified', value: `${[efficiencyInitial, safetyInitial, ...additionalProposals, ...(revisedProposal ? [revisedProposal] : [])].filter((p) => p.verification.valid).length} / ${2 + additionalProposals.length + (revisedProposal ? 1 : 0)}`, tone: 'positive' },
         { label: 'Collisions', value: '0', tone: 'positive' },
         { label: 'Rubric Split', value: `${priorities.efficiencyWeight}/${safetyWeight}`, tone: 'neutral' },
       ],
     });
   }
 
+  additionalProposals.forEach((proposal, index) => {
+    if (!proposal.metrics) return;
+    const other = efficiencyInitial.metrics!;
+    const own = proposal.metrics;
+    const name = proposal.label.replace(' (Initial)', '');
+    debateLog.push({
+      id: `extra-challenge-${index}`, phase: 'debate', roundNumber: 2,
+      roundLabel: 'ROUND 02 — CHALLENGE', roundCode: `R02.${index + 3}`,
+      timestampLabel: 'Planner comparison', speaker: proposal.agent === 'safety' ? 'safety' : 'efficiency', speakerLabel: name,
+      associatedAgent: 'efficiency', claimType: 'EVIDENCE COMPARISON',
+      headline: `${name} compares clearance and distance with the A* route`,
+      body: `Verified results: ${own.distance} versus ${other.distance} steps; ${own.meanClearance} versus ${other.meanClearance} mean clearance. This is a deterministic planner comparison in demo mode.`,
+      citedCoords: [grid.start, grid.goal],
+      evidenceMetrics: [
+        { label: 'Distance Δ', value: `${own.distance - other.distance} steps` },
+        { label: 'Clearance Δ', value: `${(own.meanClearance - other.meanClearance).toFixed(2)}c` },
+      ],
+      verificationRecord: makeVerificationRecord(proposal, name),
+    });
+    debateLog.push({
+      id: `extra-rebuttal-${index}`, phase: 'debate', roundNumber: 3,
+      roundLabel: 'ROUND 03 — REBUTTAL', roundCode: `R03.${index + 3}`,
+      timestampLabel: 'Planner comparison', speaker: 'efficiency', speakerLabel: 'Efficiency Agent',
+      associatedAgent: proposal.agent === 'safety' ? 'safety' : 'efficiency', claimType: 'EVIDENCE RESPONSE',
+      headline: `A* route responds to ${name}'s verified trade-off`,
+      body: `The A* route keeps ${other.distance} steps and ${other.minClearance}c minimum clearance. ${name} offers ${own.distance} steps and ${own.minClearance}c. The judge score will weigh the recorded metrics against mission priorities.`,
+      citedCoords: [grid.start, grid.goal],
+      evidenceMetrics: [
+        { label: 'A* Steps', value: String(other.distance) },
+        { label: `${name} Steps`, value: String(own.distance) },
+      ],
+    });
+  });
+  debateLog.sort((a, b) => a.roundNumber - b.roundNumber);
+
   // Phase 4: Judge Agent Evaluation & Deterministic Final Gate
-  const allCandidates: AgentProposal[] = [efficiencyInitial, safetyInitial];
+  const allCandidates: AgentProposal[] = [efficiencyInitial, safetyInitial, ...additionalProposals];
   if (revisedProposal) allCandidates.push(revisedProposal);
 
   const scores = scoreCandidates(allCandidates, priorities);
@@ -762,11 +853,14 @@ export function runFullSimulation(
 
   return {
     runId,
+    mode: 'algorithm_demo',
+    participantCount,
     gridSnapshot: grid,
     priorities: { ...priorities },
     clearanceMap,
     efficiencyInitial,
     safetyInitial,
+    additionalProposals,
     revisedProposal,
     baselineProposal,
     selectedProposal,

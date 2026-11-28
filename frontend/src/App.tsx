@@ -59,10 +59,11 @@ function cloneGrid(grid: GridConfig): GridConfig {
   };
 }
 
-function inferGridSize(rows: number): GridPresetSize {
-  if (rows <= 12) return 'compact';
-  if (rows >= 20) return 'extended';
-  return 'standard';
+function inferGridSize(rows: number, cols: number): GridPresetSize {
+  if (rows === 12 && cols === 12) return 'compact';
+  if (rows === 16 && cols === 16) return 'standard';
+  if (rows === 20 && cols === 20) return 'extended';
+  return 'custom';
 }
 
 const STAGE_ORDER: Record<MissionStage, number> = {
@@ -107,6 +108,7 @@ export default function App() {
     createGridFromPreset(DEFAULT_MAP, loadInitialSettings().defaultGridSize)
   );
   const [tool, setTool] = useState<EditorTool>('obstacle');
+  const [participantCount, setParticipantCount] = useState(2);
   const [priorities, setPriorities] = useState<MissionPriorities>(() => {
     const init = loadInitialSettings();
     return {
@@ -198,18 +200,18 @@ export default function App() {
     (preset: ScenarioPreset) => {
       resetSimulationState();
       setActivePreset(preset);
-      setGrid(createGridFromPreset(preset, gridSize));
+      setGrid(createGridFromPreset(preset, { rows: grid.rows, cols: grid.cols }));
       setPriorities((prev) => ({
         ...prev,
         efficiencyWeight: preset.recommendedEfficiency,
         minClearanceTarget: preset.recommendedClearance,
       }));
     },
-    [resetSimulationState, gridSize]
+    [resetSimulationState, grid.rows, grid.cols]
   );
 
   const handleChangeGridSize = useCallback(
-    (nextSize: GridPresetSize) => {
+    (nextSize: Exclude<GridPresetSize, 'custom'>) => {
       resetSimulationState();
       setGridSize(nextSize);
       setGrid(createGridFromPreset(activePreset, nextSize));
@@ -217,10 +219,17 @@ export default function App() {
     [resetSimulationState, activePreset]
   );
 
+  const handleChangeGridDimensions = useCallback((rows: number, cols: number) => {
+    if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 8 || rows > 32 || cols < 8 || cols > 32) return;
+    resetSimulationState();
+    setGridSize(inferGridSize(rows, cols));
+    setGrid(createGridFromPreset(activePreset, { rows, cols }));
+  }, [resetSimulationState, activePreset]);
+
   const handleResetPreset = useCallback(() => {
     resetSimulationState();
-    setGrid(createGridFromPreset(activePreset, gridSize));
-  }, [activePreset, resetSimulationState, gridSize]);
+    setGrid(createGridFromPreset(activePreset, { rows: grid.rows, cols: grid.cols }));
+  }, [activePreset, resetSimulationState, grid.rows, grid.cols]);
 
   const handleClearObstacles = useCallback(() => {
     resetSimulationState();
@@ -312,10 +321,10 @@ export default function App() {
   );
 
   const handleLaunchSimulation = useCallback(() => {
-    const result = runFullSimulation(grid, priorities);
+    const result = runFullSimulation(grid, priorities, participantCount);
     setSimulation(result);
     startAnalysisStage(result, false);
-  }, [grid, priorities, startAnalysisStage]);
+  }, [grid, priorities, participantCount, startAnalysisStage]);
 
   const handleReplayAnalysis = useCallback(() => {
     if (!simulation) return;
@@ -589,8 +598,8 @@ export default function App() {
 
   const handleRunAnotherMission = useCallback(() => {
     resetSimulationState();
-    setGrid(createGridFromPreset(activePreset, gridSize));
-  }, [resetSimulationState, activePreset, gridSize]);
+    setGrid(createGridFromPreset(activePreset, { rows: grid.rows, cols: grid.cols }));
+  }, [resetSimulationState, activePreset, grid.rows, grid.cols]);
 
   const handleModifyScenario = useCallback(() => {
     setIsAnalysisAnimating(false);
@@ -640,8 +649,9 @@ export default function App() {
       const matchingPreset =
         SCENARIO_PRESETS.find((p) => p.code === record.sectorCode) ?? SCENARIO_PRESETS[0];
       setActivePreset(matchingPreset);
-      setGridSize(inferGridSize(record.simulation.gridSnapshot.rows));
+      setGridSize(inferGridSize(record.simulation.gridSnapshot.rows, record.simulation.gridSnapshot.cols));
       setGrid(cloneGrid(record.simulation.gridSnapshot));
+      setParticipantCount(record.simulation.participantCount ?? 2);
       setPriorities({ ...record.simulation.priorities });
       setSimulation(record.simulation);
       setAnalysisProgress(1);
@@ -746,7 +756,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
-      <div className="h-screen w-screen overflow-hidden bg-[#101316] text-[#E5E8E8] flex flex-col select-none">
+      <div className="game-shell h-screen w-screen overflow-hidden bg-[#0C1427] text-[#F4F6FB] flex flex-col select-none">
         <TopBar
           activeSection={activeSection}
           onSelectSection={setActiveSection}
@@ -776,6 +786,7 @@ export default function App() {
             grid={grid}
             gridSize={gridSize}
             onChangeGridSize={handleChangeGridSize}
+            onChangeGridDimensions={handleChangeGridDimensions}
             clearanceMap={clearanceMap}
             tool={tool}
             onSelectTool={setTool}
@@ -784,6 +795,8 @@ export default function App() {
             onResetPreset={handleResetPreset}
             priorities={priorities}
             onChangePriorities={setPriorities}
+            participantCount={participantCount}
+            onChangeParticipantCount={setParticipantCount}
             stage={stage}
             highestStage={highestStage}
             isRunning={isRunning}

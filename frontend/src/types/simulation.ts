@@ -24,10 +24,10 @@ export type EditorTool = 'obstacle' | 'erase' | 'start' | 'goal' | 'select';
 
 export type RouteFocus = 'all' | 'efficiency' | 'safety' | 'baseline';
 
-export type GridPresetSize = 'compact' | 'standard' | 'extended';
+export type GridPresetSize = 'compact' | 'standard' | 'extended' | 'custom';
 
 export interface AppSettings {
-  defaultGridSize: GridPresetSize;
+  defaultGridSize: Exclude<GridPresetSize, 'custom'>;
   defaultEfficiencyWeight: number;
   defaultMinClearance: number;
   defaultMaxDebateRounds: number;
@@ -170,11 +170,15 @@ export interface BaselineComparison {
 
 export interface SimulationResult {
   runId: string;
+  /** Local deterministic planner demonstration, not an LLM run. */
+  mode?: 'algorithm_demo';
+  participantCount?: number;
   gridSnapshot: GridConfig;
   priorities: MissionPriorities;
   clearanceMap: number[][];
   efficiencyInitial: AgentProposal;
   safetyInitial: AgentProposal;
+  additionalProposals?: AgentProposal[];
   revisedProposal: AgentProposal | null;
   baselineProposal: AgentProposal;
   selectedProposal: AgentProposal | null;

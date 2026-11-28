@@ -24,8 +24,8 @@ function ToggleRow({
   return (
     <div className="flex items-center justify-between gap-4 py-2.5 border-b border-[#1E252A] last:border-b-0">
       <div>
-        <div className="text-[13px] font-medium text-[#E5E8E8]">{label}</div>
-        <div className="text-[11px] text-[#929DA1]">{description}</div>
+        <div className="text-[13px] font-medium text-[#F4F6FB]">{label}</div>
+        <div className="text-[11px] text-[#B7C6DD]">{description}</div>
       </div>
       <button
         type="button"
@@ -34,13 +34,13 @@ function ToggleRow({
         onClick={() => onChange(!checked)}
         className={`w-11 h-6 border rounded-[2px] relative transition-colors cursor-pointer shrink-0 ${
           checked
-            ? 'bg-[#D69A43]/20 border-[#D69A43]'
-            : 'bg-[#0B0E10] border-[#343D42]'
+            ? 'bg-[#FFC86A]/20 border-[#FFC86A]'
+            : 'bg-[#081121] border-[#415574]'
         }`}
       >
         <span
           className={`absolute top-0.5 left-0.5 w-4 h-4 transition-transform ${
-            checked ? 'translate-x-5 bg-[#D69A43]' : 'translate-x-0 bg-[#657176]'
+            checked ? 'translate-x-5 bg-[#FFC86A]' : 'translate-x-0 bg-[#8EA4C2]'
           }`}
         />
       </button>
@@ -60,18 +60,18 @@ export function SettingsView({
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto bg-[#101316]">
+    <div className="flex-1 min-h-0 overflow-y-auto bg-[#0C1427]">
       <div className="max-w-[1160px] mx-auto px-4 lg:px-6 py-5 space-y-5">
         {/* Header */}
-        <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[#252D32] pb-4">
+        <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[#344766] pb-4">
           <div>
-            <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#929DA1]">
+            <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#B7C6DD]">
               SYSTEM CONFIGURATION · LOCAL WORKSPACE PREFERENCES
             </div>
-            <h1 className="font-display text-[22px] font-semibold text-[#E5E8E8]">
+            <h1 className="font-display text-[22px] font-semibold text-[#F4F6FB]">
               Simulation & Interface Settings
             </h1>
-            <p className="text-[13px] text-[#929DA1] mt-1">
+            <p className="text-[13px] text-[#B7C6DD] mt-1">
               Configure default arena dimensions, agent priority weights, animation pacing, and tactical grid telemetry overlays.
             </p>
           </div>
@@ -80,7 +80,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={onResetSettings}
-              className="h-9 px-3 bg-[#171C20] hover:bg-[#1D2429] border border-[#343D42] text-[#929DA1] hover:text-[#E5E8E8] text-[11px] font-mono uppercase rounded-[2px] flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-3 bg-[#17233C] hover:bg-[#223351] border border-[#415574] text-[#B7C6DD] hover:text-[#F4F6FB] text-[11px] font-mono uppercase rounded-[2px] flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Reset Defaults</span>
@@ -88,7 +88,7 @@ export function SettingsView({
             <button
               type="button"
               onClick={onApplyToActiveMission}
-              className="h-9 px-3.5 bg-[#D69A43] hover:bg-[#E0A753] text-[#0B0E10] text-[12px] font-semibold rounded-[2px] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="h-9 px-3.5 bg-[#FFC86A] hover:bg-[#FFDA91] text-[#081121] text-[12px] font-semibold rounded-[2px] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               {appliedToast && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
               <span>{appliedToast ? 'Applied to Lab' : 'Apply to Mission Lab'}</span>
@@ -98,9 +98,9 @@ export function SettingsView({
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Panel 1: Default Map Dimensions & Mission Priorities */}
-          <section className="bg-[#171C20] border border-[#252D32]">
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#252D32]">
-              <h2 className="font-display text-[14px] font-semibold text-[#E5E8E8]">
+          <section className="bg-[#17233C] border border-[#344766]">
+            <div className="px-4 py-3 bg-[#14191D] border-b border-[#344766]">
+              <h2 className="font-display text-[14px] font-semibold text-[#F4F6FB]">
                 Default Map & Mission Priorities
               </h2>
             </div>
@@ -108,11 +108,11 @@ export function SettingsView({
             <div className="p-4 space-y-4">
               {/* Default Map Dimensions */}
               <div className="space-y-1.5">
-                <label className="text-[11px] font-mono uppercase tracking-[0.08em] text-[#929DA1] block">
+                <label className="text-[11px] font-mono uppercase tracking-[0.08em] text-[#B7C6DD] block">
                   Default Arena Dimensions
                 </label>
                 <div className="grid grid-cols-3 gap-2">
-                  {(['compact', 'standard', 'extended'] as GridPresetSize[]).map((size) => {
+                  {(['compact', 'standard', 'extended'] as Exclude<GridPresetSize, 'custom'>[]).map((size) => {
                     const dim = GRID_SIZE_DIMENSIONS[size];
                     const active = settings.defaultGridSize === size;
                     return (
@@ -122,14 +122,14 @@ export function SettingsView({
                         onClick={() => update('defaultGridSize', size)}
                         className={`p-2.5 border rounded-[2px] text-left cursor-pointer transition-colors ${
                           active
-                            ? 'bg-[#1D2429] border-[#D69A43] text-[#E5E8E8]'
-                            : 'bg-[#101316] border-[#252D32] text-[#929DA1] hover:border-[#39444B]'
+                            ? 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
+                            : 'bg-[#0C1427] border-[#344766] text-[#B7C6DD] hover:border-[#607697]'
                         }`}
                       >
-                        <div className="text-[11px] font-mono font-semibold text-[#E5E8E8]">
+                        <div className="text-[11px] font-mono font-semibold text-[#F4F6FB]">
                           {dim.cols}×{dim.rows}
                         </div>
-                        <div className="text-[10px] font-mono uppercase text-[#657176]">
+                        <div className="text-[10px] font-mono uppercase text-[#8EA4C2]">
                           {size}
                         </div>
                       </button>
@@ -141,10 +141,10 @@ export function SettingsView({
               {/* Default Priority Balance */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-                  <span className="text-[#D69A43]">
+                  <span className="text-[#FFC86A]">
                     EFFICIENCY {settings.defaultEfficiencyWeight}%
                   </span>
-                  <span className="text-[#53A99A]">
+                  <span className="text-[#72E1CF]">
                     SAFETY {100 - settings.defaultEfficiencyWeight}%
                   </span>
                 </div>
@@ -160,7 +160,7 @@ export function SettingsView({
                   aria-label="Default efficiency versus safety priority"
                   className="tactical-slider w-full"
                 />
-                <div className="flex items-center justify-between text-[10px] font-mono text-[#657176]">
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#8EA4C2]">
                   <span>Safety-Biased Default</span>
                   <span>Speed-Biased Default</span>
                 </div>
@@ -169,7 +169,7 @@ export function SettingsView({
               {/* Clearance & Debate Rounds */}
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div className="space-y-1.5">
-                  <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#929DA1] block">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#B7C6DD] block">
                     Default Min Clearance
                   </span>
                   <div className="grid grid-cols-3 gap-1">
@@ -180,8 +180,8 @@ export function SettingsView({
                         onClick={() => update('defaultMinClearance', clr)}
                         className={`h-8 border rounded-[2px] text-[11px] font-mono cursor-pointer ${
                           settings.defaultMinClearance === clr
-                            ? 'bg-[#1D2429] border-[#53A99A] text-[#E5E8E8]'
-                            : 'bg-[#101316] border-[#252D32] text-[#929DA1]'
+                            ? 'bg-[#223351] border-[#72E1CF] text-[#F4F6FB]'
+                            : 'bg-[#0C1427] border-[#344766] text-[#B7C6DD]'
                         }`}
                       >
                         {clr}c
@@ -191,7 +191,7 @@ export function SettingsView({
                 </div>
 
                 <div className="space-y-1.5">
-                  <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#929DA1] block">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#B7C6DD] block">
                     Default Debate Rounds
                   </span>
                   <div className="grid grid-cols-3 gap-1">
@@ -202,8 +202,8 @@ export function SettingsView({
                         onClick={() => update('defaultMaxDebateRounds', r)}
                         className={`h-8 border rounded-[2px] text-[11px] font-mono cursor-pointer ${
                           settings.defaultMaxDebateRounds === r
-                            ? 'bg-[#1D2429] border-[#D69A43] text-[#E5E8E8]'
-                            : 'bg-[#101316] border-[#252D32] text-[#929DA1]'
+                            ? 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
+                            : 'bg-[#0C1427] border-[#344766] text-[#B7C6DD]'
                         }`}
                       >
                         R{r}
@@ -216,16 +216,16 @@ export function SettingsView({
           </section>
 
           {/* Panel 2: Animation Speed & Reduced Motion */}
-          <section className="bg-[#171C20] border border-[#252D32]">
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#252D32]">
-              <h2 className="font-display text-[14px] font-semibold text-[#E5E8E8]">
+          <section className="bg-[#17233C] border border-[#344766]">
+            <div className="px-4 py-3 bg-[#14191D] border-b border-[#344766]">
+              <h2 className="font-display text-[14px] font-semibold text-[#F4F6FB]">
                 Simulation Pacing & Motion
               </h2>
             </div>
 
             <div className="p-4 space-y-3">
               <div className="space-y-1.5 pb-2 border-b border-[#1E252A]">
-                <span className="text-[11px] font-mono uppercase tracking-[0.08em] text-[#929DA1] block">
+                <span className="text-[11px] font-mono uppercase tracking-[0.08em] text-[#B7C6DD] block">
                   Default Replay & Animation Speed
                 </span>
                 <div className="grid grid-cols-3 gap-2">
@@ -236,8 +236,8 @@ export function SettingsView({
                       onClick={() => update('playbackSpeed', spd)}
                       className={`h-8 border rounded-[2px] text-[11px] font-mono cursor-pointer ${
                         settings.playbackSpeed === spd
-                          ? 'bg-[#1D2429] border-[#D69A43] text-[#E5E8E8]'
-                          : 'bg-[#101316] border-[#252D32] text-[#929DA1]'
+                          ? 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
+                          : 'bg-[#0C1427] border-[#344766] text-[#B7C6DD]'
                       }`}
                     >
                       {spd}x {spd === 1 ? '(Standard)' : spd === 0.5 ? '(Slow)' : '(Fast)'}
@@ -268,9 +268,9 @@ export function SettingsView({
           </section>
 
           {/* Panel 3: Tactical Grid Display Preferences */}
-          <section className="bg-[#171C20] border border-[#252D32] lg:col-span-2">
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#252D32]">
-              <h2 className="font-display text-[14px] font-semibold text-[#E5E8E8]">
+          <section className="bg-[#17233C] border border-[#344766] lg:col-span-2">
+            <div className="px-4 py-3 bg-[#14191D] border-b border-[#344766]">
+              <h2 className="font-display text-[14px] font-semibold text-[#F4F6FB]">
                 Tactical Grid & Interface Display Preferences
               </h2>
             </div>

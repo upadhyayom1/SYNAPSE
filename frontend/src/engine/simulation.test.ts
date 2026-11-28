@@ -164,6 +164,39 @@ test('All 12 themed presets scale cleanly across 12x12, 16x16, and 20x20 grid di
   }
 });
 
+test('Custom rectangular arenas preserve legal start and goal and route feasibility at limits', () => {
+  for (const dimensions of [{ rows: 8, cols: 8 }, { rows: 13, cols: 27 }, { rows: 32, cols: 32 }]) {
+    for (const preset of SCENARIO_PRESETS) {
+      const grid = createGridFromPreset(preset, dimensions);
+      assert.equal(grid.rows, dimensions.rows);
+      assert.equal(grid.cols, dimensions.cols);
+      assert.equal(grid.obstacles[grid.start.row][grid.start.col], false);
+      assert.equal(grid.obstacles[grid.goal.row][grid.goal.col], false);
+      const result = runFullSimulation(grid, { efficiencyWeight: 50, minClearanceTarget: 1, maxDebateRounds: 2 });
+      assert.equal(result.verdict.feasible, preset.id !== 'no-solution-trap', `${preset.name} at ${dimensions.rows}×${dimensions.cols}`);
+    }
+  }
+  assert.throws(() => createGridFromPreset(SCENARIO_PRESETS[0], { rows: 7, cols: 16 }), RangeError);
+  assert.throws(() => createGridFromPreset(SCENARIO_PRESETS[0], { rows: 16, cols: 33 }), RangeError);
+});
+
+test('Participant count changes actual verified proposals and recorded demo comparisons', () => {
+  const grid = createGridFromPreset(SCENARIO_PRESETS.find((p) => p.id === 'open-terrain')!);
+  const priorities = { efficiencyWeight: 50, minClearanceTarget: 1, maxDebateRounds: 2 };
+  for (const count of [2, 5, 8]) {
+    const result = runFullSimulation(grid, priorities, count);
+    assert.equal(result.mode, 'algorithm_demo');
+    assert.equal(result.participantCount, count);
+    assert.equal(2 + (result.additionalProposals?.length ?? 0), count);
+    assert.equal(result.verdict.scores.filter((score) => !score.proposalId.endsWith('-r2')).length, count);
+    assert.ok(result.additionalProposals?.every((proposal) => proposal.verification.valid));
+    assert.equal(result.debateLog.filter((entry) => entry.id.startsWith('prop-extra-')).length, count - 2);
+    assert.equal(result.debateLog.filter((entry) => entry.id.startsWith('extra-challenge-')).length, count - 2);
+  }
+  assert.throws(() => runFullSimulation(grid, priorities, 1), RangeError);
+  assert.throws(() => runFullSimulation(grid, priorities, 9), RangeError);
+});
+
 test('Robot heading rotation helper computes cardinal movement directions accurately', () => {
   const samplePath = [
     { row: 5, col: 2 },
