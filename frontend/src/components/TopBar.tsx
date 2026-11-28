@@ -48,18 +48,18 @@ export function TopBar({
   };
 
   return (
-    <header className="min-h-12 shrink-0 bg-[#17233C] border-b border-[#344766] px-3 lg:px-5 flex flex-wrap md:flex-nowrap items-center justify-between gap-x-3 lg:gap-x-8">
+    <header className="min-h-12 shrink-0 bg-[#191715] border-b border-[#3A3026] px-3 lg:px-5 flex flex-wrap md:flex-nowrap items-center justify-between gap-x-3 lg:gap-x-8">
       {/* Zone 1: Single-element Brand Wordmark */}
       <button
         type="button"
         onClick={() => onSelectSection('overview')}
-        className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFC86A]"
+        className="flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F7B955]"
       >
         <BrandMark size={20} />
-        <span className="font-display text-[15px] font-semibold tracking-tight text-[#F4F6FB]">
+        <span className="font-display text-[15px] font-semibold tracking-tight text-[#F5EBD8]">
           RoboDebate
         </span>
-        <span className="hidden xl:inline-flex px-2 py-0.5 text-[9px] font-mono tracking-wider text-[#72E1CF] border border-[#72E1CF]/40 rounded-md">LOCAL DEMO</span>
+        <span className="hidden xl:inline-flex px-2 py-0.5 text-[9px] font-mono tracking-wider text-[#9BC5AC] border border-[#9BC5AC]/40 rounded-md">LOCAL DEMO</span>
       </button>
 
       {/* Zone 2: Primary 5-Section Industrial Navigation */}
@@ -76,15 +76,15 @@ export function TopBar({
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onSelectSection(item.id)}
-              className={`relative h-full px-2 md:px-1 flex items-center gap-1.5 text-[12px] lg:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFC86A] ${
+              className={`relative h-full px-2 md:px-1 flex items-center gap-1.5 text-[12px] lg:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F7B955] ${
                 isActive
-                  ? 'text-[#F4F6FB]'
-                  : 'text-[#B7C6DD] hover:text-[#F4F6FB]'
+                  ? 'text-[#F5EBD8]'
+                  : 'text-[#C8B99F] hover:text-[#F5EBD8]'
               }`}
             >
               <Icon
                 className={`w-3.5 h-3.5 shrink-0 ${
-                  isActive ? 'text-[#FFC86A]' : 'text-[#8EA4C2]'
+                  isActive ? 'text-[#F7B955]' : 'text-[#9C8C76]'
                 }`}
                 aria-hidden="true"
               />
@@ -94,7 +94,7 @@ export function TopBar({
                   layoutId="nav-active-underline"
                   transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                   aria-hidden="true"
-                  className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#FFC86A]"
+                  className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#F7B955]"
                 />
               )}
             </button>
@@ -109,10 +109,10 @@ export function TopBar({
           aria-label="Settings"
           aria-current={activeSection === 'settings' ? 'page' : undefined}
           onClick={() => onSelectSection('settings')}
-          className={`h-8 w-8 border rounded-[2px] flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFC86A] ${
+          className={`h-8 w-8 border rounded-[2px] flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F7B955] ${
             activeSection === 'settings'
-              ? 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
-              : 'bg-[#0C1427] border-[#344766] text-[#B7C6DD] hover:border-[#607697] hover:text-[#F4F6FB]'
+              ? 'bg-[#29241F] border-[#F7B955] text-[#F5EBD8]'
+              : 'bg-[#090909] border-[#3A3026] text-[#C8B99F] hover:border-[#806B50] hover:text-[#F5EBD8]'
           }`}
         >
           <Settings className="w-3.5 h-3.5" aria-hidden="true" />
@@ -123,16 +123,16 @@ export function TopBar({
           onClick={handlePrimaryCta}
           aria-label={inSetupStage ? 'Launch simulation' : 'New mission'}
           disabled={isSimRunning}
-          className="h-8 w-8 sm:w-auto sm:px-3.5 bg-[#0C1427] hover:bg-[#223351] border border-[#FFC86A]/70 hover:border-[#FFC86A] text-[#F4F6FB] disabled:opacity-40 text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4F6FB]"
+          className="h-8 w-8 sm:w-auto sm:px-3.5 bg-[#090909] hover:bg-[#29241F] border border-[#F7B955]/70 hover:border-[#F7B955] text-[#F5EBD8] disabled:opacity-40 text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5EBD8]"
         >
           {inSetupStage ? (
             <>
-              <Play className="w-3.5 h-3.5 text-[#FFC86A] fill-current" aria-hidden="true" />
+              <Play className="w-3.5 h-3.5 text-[#F7B955] fill-current" aria-hidden="true" />
               <span className="hidden sm:inline">{isSimRunning ? 'Running...' : 'Launch Simulation'}</span>
             </>
           ) : (
             <>
-              <Plus className="w-3.5 h-3.5 text-[#FFC86A]" aria-hidden="true" />
+              <Plus className="w-3.5 h-3.5 text-[#F7B955]" aria-hidden="true" />
               <span className="hidden sm:inline">New Mission</span>
             </>
           )}

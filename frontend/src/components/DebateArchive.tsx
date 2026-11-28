@@ -28,13 +28,13 @@ type WinnerFilter = 'all' | 'efficiency' | 'safety' | 'infeasible';
 function speakerColor(speaker: DebateEntry['speaker']): string {
   switch (speaker) {
     case 'efficiency':
-      return '#FFC86A';
+      return '#F7B955';
     case 'safety':
-      return '#72E1CF';
+      return '#9BC5AC';
     case 'judge':
-      return '#E6EFFF';
+      return '#F2E4C6';
     case 'baseline':
-      return '#A9BCD8';
+      return '#B7AA94';
     case 'verifier':
       return '#7AD7A6';
   }
@@ -83,20 +83,20 @@ export function DebateArchive({
   const grid = activeRecord?.simulation.gridSnapshot;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#0C1427]">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#090909]">
       {/* Top Filter & Archive Controls Bar */}
-      <div className="px-4 lg:px-6 py-3 bg-[#14191D] border-b border-[#344766] flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="px-4 lg:px-6 py-3 bg-[#14191D] border-b border-[#3A3026] flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div>
-          <h1 className="font-display text-[17px] font-semibold text-[#F4F6FB]">
+          <h1 className="font-display text-[17px] font-semibold text-[#F5EBD8]">
             Debate Archive
           </h1>
-          <p className="text-[11px] text-[#B7C6DD]">
+          <p className="text-[11px] text-[#C8B99F]">
             Complete historical record of multi-agent cross-examinations, path revisions, and verification audits.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 text-[10px] font-mono text-[#8EA4C2] mr-1">
+          <div className="flex items-center gap-1 text-[10px] font-mono text-[#9C8C76] mr-1">
             <Filter className="w-3 h-3" aria-hidden="true" />
             <span>FILTER:</span>
           </div>
@@ -115,8 +115,8 @@ export function DebateArchive({
               onClick={() => setWinnerFilter(f.id)}
               className={`h-7 px-2.5 border rounded-[2px] text-[11px] font-mono transition-colors cursor-pointer ${
                 winnerFilter === f.id
-                  ? 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
-                  : 'bg-[#0C1427] border-[#344766] text-[#B7C6DD] hover:text-[#F4F6FB]'
+                  ? 'bg-[#29241F] border-[#F7B955] text-[#F5EBD8]'
+                  : 'bg-[#090909] border-[#3A3026] text-[#C8B99F] hover:text-[#F5EBD8]'
               }`}
             >
               {f.label}
@@ -128,8 +128,8 @@ export function DebateArchive({
             onClick={() => setRevisedOnly((prev) => !prev)}
             className={`h-7 px-2.5 border rounded-[2px] text-[11px] font-mono transition-colors cursor-pointer ${
               revisedOnly
-                ? 'bg-[#223351] border-[#72E1CF] text-[#F4F6FB]'
-                : 'bg-[#0C1427] border-[#344766] text-[#B7C6DD] hover:text-[#F4F6FB]'
+                ? 'bg-[#29241F] border-[#9BC5AC] text-[#F5EBD8]'
+                : 'bg-[#090909] border-[#3A3026] text-[#C8B99F] hover:text-[#F5EBD8]'
             }`}
           >
             Revised Only
@@ -140,11 +140,11 @@ export function DebateArchive({
       {/* Split Workspace: Archive Table (Left) + Historical Mission Inspector (Right) */}
       <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(420px,0.85fr)] overflow-y-auto xl:overflow-hidden">
         {/* Left: Structured Historical Records Table */}
-        <section className="min-h-0 xl:overflow-y-auto border-b xl:border-b-0 xl:border-r border-[#344766]">
+        <section className="min-h-0 xl:overflow-y-auto border-b xl:border-b-0 xl:border-r border-[#3A3026]">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[660px]">
-              <thead className="sticky top-0 z-10 bg-[#14191D] border-b border-[#344766]">
-                <tr className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#8EA4C2]">
+              <thead className="sticky top-0 z-10 bg-[#14191D] border-b border-[#3A3026]">
+                <tr className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#9C8C76]">
                   <th className="py-2.5 px-4 font-medium">Mission ID</th>
                   <th className="py-2.5 px-3 font-medium">Map Scenario</th>
                   <th className="py-2.5 px-3 font-medium">Winning Agent</th>
@@ -159,7 +159,7 @@ export function DebateArchive({
                   <tr>
                     <td
                       colSpan={7}
-                      className="py-10 px-4 text-center text-[12px] font-mono text-[#8EA4C2]"
+                      className="py-10 px-4 text-center text-[12px] font-mono text-[#9C8C76]"
                     >
                       No mission records match the active filter criteria.
                     </td>
@@ -177,27 +177,27 @@ export function DebateArchive({
                         }}
                         className={`cursor-pointer transition-colors ${
                           isSelected
-                            ? 'bg-[#223351]'
-                            : 'bg-[#0C1427] hover:bg-[#17233C]'
+                            ? 'bg-[#29241F]'
+                            : 'bg-[#090909] hover:bg-[#191715]'
                         }`}
                       >
                         <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
-                          <div className="text-[#F4F6FB] font-medium flex items-center gap-1.5">
+                          <div className="text-[#F5EBD8] font-medium flex items-center gap-1.5">
                             {isSelected && (
                               <span
                                 aria-hidden="true"
-                                className="w-1.5 h-1.5 bg-[#FFC86A] inline-block"
+                                className="w-1.5 h-1.5 bg-[#F7B955] inline-block"
                               />
                             )}
                             <span>{rec.missionCode}</span>
                           </div>
-                          <div className="text-[10px] text-[#8EA4C2]">{rec.timestamp}</div>
+                          <div className="text-[10px] text-[#9C8C76]">{rec.timestamp}</div>
                         </td>
                         <td className="py-3 px-3">
-                          <div className="text-[#F4F6FB] font-medium leading-snug">
+                          <div className="text-[#F5EBD8] font-medium leading-snug">
                             {rec.scenarioName}
                           </div>
-                          <div className="text-[10px] font-mono text-[#8EA4C2]">
+                          <div className="text-[10px] font-mono text-[#9C8C76]">
                             {rec.sectorCode} · {rec.simulation.gridSnapshot.cols}×
                             {rec.simulation.gridSnapshot.rows}
                           </div>
@@ -211,8 +211,8 @@ export function DebateArchive({
                                 style={{
                                   color:
                                     verdict.selectedAgent === 'efficiency'
-                                      ? '#FFC86A'
-                                      : '#72E1CF',
+                                      ? '#F7B955'
+                                      : '#9BC5AC',
                                 }}
                               >
                                 {verdict.selectedLabel.replace(/ \(.*\)/, '')}
@@ -224,14 +224,14 @@ export function DebateArchive({
                             </span>
                           )}
                         </td>
-                        <td className="py-3 px-3 font-mono text-[11px] text-[#B7C6DD] tabular-nums">
+                        <td className="py-3 px-3 font-mono text-[11px] text-[#C8B99F] tabular-nums">
                           {rec.debateRoundsExecuted}
                         </td>
                         <td className="py-3 px-3 font-mono text-[11px]">
                           {revisedProposal ? (
-                            <span className="text-[#F4F6FB]">YES</span>
+                            <span className="text-[#F5EBD8]">YES</span>
                           ) : (
-                            <span className="text-[#8EA4C2]">NO</span>
+                            <span className="text-[#9C8C76]">NO</span>
                           )}
                         </td>
                         <td className="py-3 px-3 font-mono text-[11px] whitespace-nowrap">
@@ -254,7 +254,7 @@ export function DebateArchive({
                                 ? 'text-[#7AD7A6]'
                                 : comparison.outcome === 'infeasible'
                                 ? 'text-[#FF8B83]'
-                                : 'text-[#B7C6DD]'
+                                : 'text-[#C8B99F]'
                             }
                           >
                             {comparison.outcome === 'debate_improved'
@@ -277,15 +277,15 @@ export function DebateArchive({
 
         {/* Right: Complete Historical Debate & Map Inspector */}
         {activeRecord && grid && (
-          <aside className="bg-[#17233C] flex flex-col min-h-0 xl:overflow-hidden">
+          <aside className="bg-[#191715] flex flex-col min-h-0 xl:overflow-hidden">
             {/* Inspector Header */}
-            <div className="px-4 py-3 bg-[#14191D] border-b border-[#344766] flex items-center justify-between gap-3 shrink-0">
+            <div className="px-4 py-3 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
-                <div className="text-[10px] font-mono text-[#B7C6DD] uppercase tracking-[0.1em]">
+                <div className="text-[10px] font-mono text-[#C8B99F] uppercase tracking-[0.1em]">
                   {activeRecord.missionCode} · {activeRecord.sectorCode} ·{' '}
                   {activeRecord.timestamp}
                 </div>
-                <h2 className="font-display text-[15px] font-semibold text-[#F4F6FB] truncate">
+                <h2 className="font-display text-[15px] font-semibold text-[#F5EBD8] truncate">
                   {activeRecord.scenarioName}
                 </h2>
               </div>
@@ -293,17 +293,17 @@ export function DebateArchive({
               <button
                 type="button"
                 onClick={() => onCloneToLab(activeRecord)}
-                className="h-8 px-3 bg-[#0C1427] hover:bg-[#223351] border border-[#607697] hover:border-[#FFC86A] text-[#F4F6FB] text-[11px] font-mono rounded-[2px] flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+                className="h-8 px-3 bg-[#090909] hover:bg-[#29241F] border border-[#806B50] hover:border-[#F7B955] text-[#F5EBD8] text-[11px] font-mono rounded-[2px] flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
               >
-                <Copy className="w-3 h-3 text-[#FFC86A]" aria-hidden="true" />
+                <Copy className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
                 <span>Clone to Lab</span>
               </button>
             </div>
 
             {/* Compact Synchronized Tactical Map Preview */}
-            <div className="p-3 bg-[#081121] border-b border-[#344766] shrink-0">
+            <div className="p-3 bg-[#080706] border-b border-[#3A3026] shrink-0">
               <div className="flex items-center justify-between mb-2 text-[10px] font-mono">
-                <span className="text-[#B7C6DD] uppercase tracking-[0.08em]">
+                <span className="text-[#C8B99F] uppercase tracking-[0.08em]">
                   VERIFIED ARENA SNAPSHOT ({grid.cols}×{grid.rows})
                 </span>
                 <div className="flex items-center gap-2">
@@ -311,7 +311,7 @@ export function DebateArchive({
                     <button
                       type="button"
                       onClick={() => setHighlightedCoord(null)}
-                      className="text-[#FF8B83] hover:text-[#F4F6FB] cursor-pointer"
+                      className="text-[#FF8B83] hover:text-[#F5EBD8] cursor-pointer"
                     >
                       LOCK {formatCoord(highlightedCoord)} ×
                     </button>
@@ -321,8 +321,8 @@ export function DebateArchive({
                     onClick={() => setShowBaselinePreview((v) => !v)}
                     className={`px-2 py-0.5 border rounded-[2px] cursor-pointer ${
                       showBaselinePreview
-                        ? 'border-[#A9BCD8] text-[#F4F6FB] bg-[#17233C]'
-                        : 'border-[#344766] text-[#8EA4C2]'
+                        ? 'border-[#B7AA94] text-[#F5EBD8] bg-[#191715]'
+                        : 'border-[#3A3026] text-[#9C8C76]'
                     }`}
                   >
                     Baseline
@@ -333,7 +333,7 @@ export function DebateArchive({
               <div className="flex justify-center">
                 <svg
                   viewBox={`0 0 ${grid.cols * cellSize} ${grid.rows * cellSize}`}
-                  className="w-full max-w-[384px] h-auto border border-[#344766] bg-[#081121]"
+                  className="w-full max-w-[384px] h-auto border border-[#3A3026] bg-[#080706]"
                   role="img"
                   aria-label={`Historical tactical grid for ${activeRecord.missionCode}`}
                 >
@@ -345,7 +345,7 @@ export function DebateArchive({
                       patternUnits="userSpaceOnUse"
                       patternTransform="rotate(45)"
                     >
-                      <line x1="0" y1="0" x2="0" y2="6" stroke="#415574" strokeWidth="1.5" />
+                      <line x1="0" y1="0" x2="0" y2="6" stroke="#554633" strokeWidth="1.5" />
                     </pattern>
                   </defs>
 
@@ -362,7 +362,7 @@ export function DebateArchive({
                           isObs
                             ? settings.showObstacleHatch
                               ? 'url(#archive-hatch)'
-                              : '#223351'
+                              : '#29241F'
                             : 'transparent'
                         }
                         stroke="#1E252A"
@@ -379,7 +379,7 @@ export function DebateArchive({
                         cellSize
                       )}
                       fill="none"
-                      stroke="#A9BCD8"
+                      stroke="#B7AA94"
                       strokeWidth={2}
                       strokeDasharray="4 3"
                     />
@@ -395,8 +395,8 @@ export function DebateArchive({
                       fill="none"
                       stroke={
                         activeRecord.simulation.verdict.selectedAgent === 'safety'
-                          ? '#72E1CF'
-                          : '#FFC86A'
+                          ? '#9BC5AC'
+                          : '#F7B955'
                       }
                       strokeWidth={2.75}
                       strokeLinejoin="miter"
@@ -409,7 +409,7 @@ export function DebateArchive({
                     y={grid.start.row * cellSize + 5}
                     width={cellSize - 10}
                     height={cellSize - 10}
-                    fill="#17233C"
+                    fill="#191715"
                     stroke="#7AD7A6"
                     strokeWidth={1.75}
                   />
@@ -418,8 +418,8 @@ export function DebateArchive({
                     y={grid.goal.row * cellSize + 5}
                     width={cellSize - 10}
                     height={cellSize - 10}
-                    fill="#17233C"
-                    stroke="#F4F6FB"
+                    fill="#191715"
+                    stroke="#F5EBD8"
                     strokeWidth={1.75}
                   />
 
@@ -440,14 +440,14 @@ export function DebateArchive({
             </div>
 
             {/* Sub-tabs: Transcript vs Rubric */}
-            <div className="grid grid-cols-2 border-b border-[#344766] bg-[#14191D] shrink-0">
+            <div className="grid grid-cols-2 border-b border-[#3A3026] bg-[#14191D] shrink-0">
               <button
                 type="button"
                 onClick={() => setInspectorTab('transcript')}
                 className={`py-2.5 text-[11px] font-mono uppercase tracking-[0.08em] border-b-2 transition-colors cursor-pointer ${
                   inspectorTab === 'transcript'
-                    ? 'border-[#FFC86A] text-[#F4F6FB]'
-                    : 'border-transparent text-[#B7C6DD] hover:text-[#F4F6FB]'
+                    ? 'border-[#F7B955] text-[#F5EBD8]'
+                    : 'border-transparent text-[#C8B99F] hover:text-[#F5EBD8]'
                 }`}
               >
                 Debate History ({activeRecord.simulation.debateLog.length})
@@ -457,8 +457,8 @@ export function DebateArchive({
                 onClick={() => setInspectorTab('rubric')}
                 className={`py-2.5 text-[11px] font-mono uppercase tracking-[0.08em] border-b-2 transition-colors cursor-pointer ${
                   inspectorTab === 'rubric'
-                    ? 'border-[#FFC86A] text-[#F4F6FB]'
-                    : 'border-transparent text-[#B7C6DD] hover:text-[#F4F6FB]'
+                    ? 'border-[#F7B955] text-[#F5EBD8]'
+                    : 'border-transparent text-[#C8B99F] hover:text-[#F5EBD8]'
                 }`}
               >
                 Verdict & Metrics
@@ -471,7 +471,7 @@ export function DebateArchive({
                 activeRecord.simulation.debateLog.map((entry) => (
                   <article
                     key={entry.id}
-                    className="bg-[#0C1427] border border-[#344766] p-3 space-y-1.5"
+                    className="bg-[#090909] border border-[#3A3026] p-3 space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#1E252A]">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -483,15 +483,15 @@ export function DebateArchive({
                           {entry.speakerLabel}
                         </span>
                       </div>
-                      <span className="text-[10px] font-mono text-[#8EA4C2] shrink-0">
+                      <span className="text-[10px] font-mono text-[#9C8C76] shrink-0">
                         {entry.claimType} · {entry.roundCode}
                       </span>
                     </div>
 
-                    <h3 className="text-[12px] font-medium text-[#F4F6FB] leading-snug">
+                    <h3 className="text-[12px] font-medium text-[#F5EBD8] leading-snug">
                       {entry.headline}
                     </h3>
-                    <p className="text-[11px] text-[#B7C6DD] leading-relaxed">
+                    <p className="text-[11px] text-[#C8B99F] leading-relaxed">
                       {entry.body}
                     </p>
 
@@ -508,8 +508,8 @@ export function DebateArchive({
                               onClick={() => setHighlightedCoord(isLocked ? null : coord)}
                               className={`px-1.5 py-0.5 text-[10px] font-mono border rounded-[1px] flex items-center gap-1 cursor-pointer ${
                                 isLocked
-                                  ? 'bg-[#FF8B83]/20 border-[#FF8B83] text-[#F4F6FB]'
-                                  : 'bg-[#081121] border-[#2D363C] text-[#B7C6DD] hover:text-[#F4F6FB]'
+                                  ? 'bg-[#FF8B83]/20 border-[#FF8B83] text-[#F5EBD8]'
+                                  : 'bg-[#080706] border-[#2D363C] text-[#C8B99F] hover:text-[#F5EBD8]'
                               }`}
                             >
                               <Crosshair className="w-2.5 h-2.5" aria-hidden="true" />
@@ -523,14 +523,14 @@ export function DebateArchive({
                 ))
               ) : (
                 <div className="space-y-3">
-                  <div className="p-3 bg-[#0C1427] border border-[#415574] space-y-1.5">
-                    <div className="text-[10px] font-mono uppercase text-[#B7C6DD]">
+                  <div className="p-3 bg-[#090909] border border-[#554633] space-y-1.5">
+                    <div className="text-[10px] font-mono uppercase text-[#C8B99F]">
                       Judge Decision · {activeRecord.simulation.verdict.selectedLabel}
                     </div>
-                    <div className="text-[13px] font-medium text-[#F4F6FB]">
+                    <div className="text-[13px] font-medium text-[#F5EBD8]">
                       {activeRecord.simulation.verdict.rationaleHeadline}
                     </div>
-                    <p className="text-[12px] text-[#B7C6DD] leading-relaxed">
+                    <p className="text-[12px] text-[#C8B99F] leading-relaxed">
                       {activeRecord.simulation.verdict.rationaleBody}
                     </p>
                   </div>
@@ -542,17 +542,17 @@ export function DebateArchive({
                           key={sc.proposalId}
                           className={`p-2.5 border ${
                             sc.proposalId === activeRecord.simulation.verdict.selectedProposalId
-                              ? 'bg-[#223351] border-[#4A5860]'
-                              : 'bg-[#0C1427] border-[#344766]'
+                              ? 'bg-[#29241F] border-[#4A5860]'
+                              : 'bg-[#090909] border-[#3A3026]'
                           }`}
                         >
                           <div className="flex items-center justify-between text-[12px] mb-1">
-                            <span className="text-[#F4F6FB] font-medium">{sc.label}</span>
-                            <span className="font-mono font-semibold text-[#F4F6FB] tabular-nums">
+                            <span className="text-[#F5EBD8] font-medium">{sc.label}</span>
+                            <span className="font-mono font-semibold text-[#F5EBD8] tabular-nums">
                               {sc.compositeScore.toFixed(1)}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between text-[10px] font-mono text-[#B7C6DD] tabular-nums">
+                          <div className="flex items-center justify-between text-[10px] font-mono text-[#C8B99F] tabular-nums">
                             <span>EFF {sc.efficiencyScore.toFixed(1)}</span>
                             <span>SAF {sc.safetyScore.toFixed(1)}</span>
                             <span>PEN -{sc.clearancePenalty.toFixed(1)}</span>
@@ -562,20 +562,20 @@ export function DebateArchive({
                     </div>
                   )}
 
-                  <div className="p-3 bg-[#0C1427] border border-[#344766] grid grid-cols-2 gap-2 text-[11px] font-mono tabular-nums">
+                  <div className="p-3 bg-[#090909] border border-[#3A3026] grid grid-cols-2 gap-2 text-[11px] font-mono tabular-nums">
                     <div>
-                      <span className="text-[9px] text-[#8EA4C2] block uppercase">
+                      <span className="text-[9px] text-[#9C8C76] block uppercase">
                         Multi-Agent Latency
                       </span>
-                      <span className="text-[#F4F6FB]">
+                      <span className="text-[#F5EBD8]">
                         {activeRecord.multiAgentLatencyMs} ms
                       </span>
                     </div>
                     <div>
-                      <span className="text-[9px] text-[#8EA4C2] block uppercase">
+                      <span className="text-[9px] text-[#9C8C76] block uppercase">
                         Baseline Latency
                       </span>
-                      <span className="text-[#A9BCD8]">
+                      <span className="text-[#B7AA94]">
                         {activeRecord.baselineLatencyMs} ms
                       </span>
                     </div>

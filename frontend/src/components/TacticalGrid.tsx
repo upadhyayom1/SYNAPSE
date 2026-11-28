@@ -324,7 +324,7 @@ export function TacticalGrid({
 
   return (
     <div
-      className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#0C1427]"
+      className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#090909]"
       onPointerUp={() => setIsPointerDown(false)}
       onPointerLeave={() => {
         setIsPointerDown(false);
@@ -332,18 +332,18 @@ export function TacticalGrid({
       }}
     >
       {/* Compact Arena Telemetry Header Strip */}
-      <div className="h-9 px-4 bg-[#14191D] border-b border-[#344766] flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-2.5 text-[11px] font-mono text-[#B7C6DD] min-w-0">
-          <span className="text-[#F4F6FB] font-medium whitespace-nowrap">
+      <div className="h-9 px-4 bg-[#14191D] border-b border-[#3A3026] flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-2.5 text-[11px] font-mono text-[#C8B99F] min-w-0">
+          <span className="text-[#F5EBD8] font-medium whitespace-nowrap">
             TACTICAL ARENA
           </span>
-          <span aria-hidden="true" className="text-[#607697]">
+          <span aria-hidden="true" className="text-[#806B50]">
             /
           </span>
-          <span className="tabular-nums whitespace-nowrap text-[#F4F6FB]">
+          <span className="tabular-nums whitespace-nowrap text-[#F5EBD8]">
             {formatCoord(inspectedCoord)}
           </span>
-          <span aria-hidden="true" className="text-[#607697]">
+          <span aria-hidden="true" className="text-[#806B50]">
             ·
           </span>
           <span
@@ -351,7 +351,7 @@ export function TacticalGrid({
               inspectedBlocked
                 ? 'text-[#FF8B83]'
                 : inspectedClearance <= 1
-                ? 'text-[#FFC86A]'
+                ? 'text-[#F7B955]'
                 : 'text-[#7AD7A6]'
             }`}
           >
@@ -361,21 +361,21 @@ export function TacticalGrid({
           </span>
         </div>
 
-        <div className="hidden sm:flex items-center gap-3.5 text-[11px] font-mono text-[#8EA4C2] shrink-0 tabular-nums">
+        <div className="hidden sm:flex items-center gap-3.5 text-[11px] font-mono text-[#9C8C76] shrink-0 tabular-nums">
           <span>
-            GRID <strong className="text-[#F4F6FB] font-medium">{grid.cols}×{grid.rows}</strong>
+            GRID <strong className="text-[#F5EBD8] font-medium">{grid.cols}×{grid.rows}</strong>
           </span>
           <span>
-            START <strong className="text-[#F4F6FB] font-medium">{formatCoord(grid.start)}</strong>
+            START <strong className="text-[#F5EBD8] font-medium">{formatCoord(grid.start)}</strong>
           </span>
           <span>
-            GOAL <strong className="text-[#FFC86A] font-medium">{formatCoord(grid.goal)}</strong>
+            GOAL <strong className="text-[#F7B955] font-medium">{formatCoord(grid.goal)}</strong>
           </span>
           {routeFocus !== 'all' && (
             <button
               type="button"
               onClick={() => onChangeRouteFocus('all')}
-              className="text-[#FFC86A] hover:text-[#F4F6FB] cursor-pointer"
+              className="text-[#F7B955] hover:text-[#F5EBD8] cursor-pointer"
             >
               FOCUS: {routeFocus.toUpperCase()} ×
             </button>
@@ -386,7 +386,7 @@ export function TacticalGrid({
       {/* Main Precision SVG Tactical Grid Viewport */}
       <div
         className="flex-1 min-h-0 flex items-center justify-center p-2.5 lg:p-4 overflow-hidden transition-colors duration-200"
-        style={{ background: `radial-gradient(circle at 50% 45%, ${palette.alternate} 0%, ${palette.floor} 47%, #0C1427 100%)` }}
+        style={{ background: `radial-gradient(circle at 50% 45%, ${palette.alternate} 0%, ${palette.floor} 47%, #090909 100%)` }}
       >
         <div className="w-full h-full flex items-center justify-center">
           <svg
@@ -435,7 +435,7 @@ export function TacticalGrid({
                     textAnchor="middle"
                     fontSize="0.33"
                     fontFamily="JetBrains Mono, monospace"
-                    fill={isHoverCol ? '#F4F6FB' : '#8EA4C2'}
+                    fill={isHoverCol ? '#F5EBD8' : '#9C8C76'}
                   >
                     {colIdx + 1}
                   </text>
@@ -454,7 +454,7 @@ export function TacticalGrid({
                     textAnchor="end"
                     fontSize="0.33"
                     fontFamily="JetBrains Mono, monospace"
-                    fill={isHoverRow ? '#F4F6FB' : '#8EA4C2'}
+                    fill={isHoverRow ? '#F5EBD8' : '#9C8C76'}
                   >
                     {ROW_LABELS[rowIdx] ?? rowIdx + 1}
                   </text>
@@ -483,7 +483,7 @@ export function TacticalGrid({
                     y={hovered.row}
                     width={grid.cols}
                     height="1"
-                    fill="#F4F6FB"
+                    fill="#F5EBD8"
                     fillOpacity="0.032"
                   />
                   <rect
@@ -491,7 +491,7 @@ export function TacticalGrid({
                     y="0"
                     width="1"
                     height={grid.rows}
-                    fill="#F4F6FB"
+                    fill="#F5EBD8"
                     fillOpacity="0.032"
                   />
                 </g>
@@ -550,7 +550,7 @@ export function TacticalGrid({
                           y={r + 0.03}
                           width="0.94"
                           height="0.94"
-                          fill={clr === 1 ? '#FF8B83' : '#FFC86A'}
+                          fill={clr === 1 ? '#FF8B83' : '#F7B955'}
                           fillOpacity={clr === 1 ? 0.13 : 0.055}
                           style={{ transition: 'fill-opacity 180ms ease' }}
                           pointerEvents="none"
@@ -566,10 +566,10 @@ export function TacticalGrid({
                           height="0.76"
                           fill={
                             inEffExp && inSafExp
-                              ? '#B7C6DD'
+                              ? '#C8B99F'
                               : inEffExp
-                              ? '#FFC86A'
-                              : '#72E1CF'
+                              ? '#F7B955'
+                              : '#9BC5AC'
                           }
                           fillOpacity="0.16"
                           pointerEvents="none"
@@ -586,10 +586,10 @@ export function TacticalGrid({
                           fill="none"
                           stroke={
                             inEffFr && inSafFr
-                              ? '#F4F6FB'
+                              ? '#F5EBD8'
                               : inEffFr
-                              ? '#FFC86A'
-                              : '#72E1CF'
+                              ? '#F7B955'
+                              : '#9BC5AC'
                           }
                           strokeWidth="0.045"
                           strokeDasharray="0.14 0.10"
@@ -611,9 +611,9 @@ export function TacticalGrid({
                       y={effActiveHead.row + 0.08}
                       width="0.84"
                       height="0.84"
-                      fill="#FFC86A"
+                      fill="#F7B955"
                       fillOpacity="0.34"
-                      stroke="#FFC86A"
+                      stroke="#F7B955"
                       strokeWidth="0.07"
                     />
                   )}
@@ -623,9 +623,9 @@ export function TacticalGrid({
                       y={safActiveHead.row + 0.08}
                       width="0.84"
                       height="0.84"
-                      fill="#72E1CF"
+                      fill="#9BC5AC"
                       fillOpacity="0.34"
-                      stroke="#72E1CF"
+                      stroke="#9BC5AC"
                       strokeWidth="0.07"
                     />
                   )}
@@ -659,8 +659,8 @@ export function TacticalGrid({
                   y={grid.start.row + 0.14}
                   width="0.72"
                   height="0.72"
-                  fill="#17233C"
-                  stroke="#F4F6FB"
+                  fill="#191715"
+                  stroke="#F5EBD8"
                   strokeWidth="0.06"
                 />
                 <text
@@ -670,7 +670,7 @@ export function TacticalGrid({
                   fontSize="0.40"
                   fontWeight="600"
                   fontFamily="JetBrains Mono, monospace"
-                  fill="#F4F6FB"
+                  fill="#F5EBD8"
                 >
                   S
                 </text>
@@ -684,7 +684,7 @@ export function TacticalGrid({
                   width="0.72"
                   height="0.72"
                   fill="#231D15"
-                  stroke="#FFC86A"
+                  stroke="#F7B955"
                   strokeWidth="0.06"
                 />
                 <text
@@ -694,7 +694,7 @@ export function TacticalGrid({
                   fontSize="0.40"
                   fontWeight="600"
                   fontFamily="JetBrains Mono, monospace"
-                  fill="#FFC86A"
+                  fill="#F7B955"
                 >
                   G
                 </text>
@@ -705,7 +705,7 @@ export function TacticalGrid({
                 <g>
                   {(simulation.additionalProposals ?? []).map((proposal, index) => proposal.path && (
                     <g key={proposal.id} opacity={routeFocus === 'all' ? .78 : .22} pointerEvents="none">
-                      <polyline points={buildSvgPolyline(buildProgressivePath(proposal.path, routeDrawRatio)!)} fill="none" stroke="#081121" strokeWidth=".23" strokeLinejoin="round" />
+                      <polyline points={buildSvgPolyline(buildProgressivePath(proposal.path, routeDrawRatio)!)} fill="none" stroke="#080706" strokeWidth=".23" strokeLinejoin="round" />
                       <polyline points={buildSvgPolyline(buildProgressivePath(proposal.path, routeDrawRatio)!)} fill="none" stroke={EXTRA_ROUTE_COLORS[index]} strokeWidth=".105" strokeDasharray=".32 .16" strokeLinejoin="round" />
                     </g>
                   ))}
@@ -733,7 +733,7 @@ export function TacticalGrid({
                           0.12
                         )}
                         fill="none"
-                        stroke="#A9BCD8"
+                        stroke="#B7AA94"
                         strokeWidth={routeFocus === 'baseline' ? '0.13' : '0.085'}
                         strokeDasharray="0.22 0.16"
                         strokeLinejoin="miter"
@@ -764,7 +764,7 @@ export function TacticalGrid({
                             <polyline
                               points={buildSvgPolyline(safVisible, 0.07, 0.07)}
                               fill="none"
-                              stroke="#72E1CF"
+                              stroke="#9BC5AC"
                               strokeWidth={routeFocus === 'safety' ? '0.36' : '0.26'}
                               strokeOpacity="0.18"
                               strokeLinejoin="miter"
@@ -772,7 +772,7 @@ export function TacticalGrid({
                             <polyline
                               points={buildSvgPolyline(safVisible, 0.07, 0.07)}
                               fill="none"
-                              stroke="#72E1CF"
+                              stroke="#9BC5AC"
                               strokeWidth={routeFocus === 'safety' ? '0.145' : '0.105'}
                               strokeDasharray="0.46 0.12"
                               strokeLinejoin="miter"
@@ -786,8 +786,8 @@ export function TacticalGrid({
                                 <polygon
                                   key={`saf-wp-${idx}`}
                                   points={`${c.col + 0.57},${c.row + 0.42} ${c.col + 0.69},${c.row + 0.50} ${c.col + 0.69},${c.row + 0.64} ${c.col + 0.57},${c.row + 0.72} ${c.col + 0.45},${c.row + 0.64} ${c.col + 0.45},${c.row + 0.50}`}
-                                  fill="#081121"
-                                  stroke="#72E1CF"
+                                  fill="#080706"
+                                  stroke="#9BC5AC"
                                   strokeWidth="0.05"
                                   pointerEvents="none"
                                 />
@@ -821,7 +821,7 @@ export function TacticalGrid({
                             <polyline
                               points={buildSvgPolyline(effVisible, -0.07, -0.07)}
                               fill="none"
-                              stroke="#FFC86A"
+                              stroke="#F7B955"
                               strokeWidth={routeFocus === 'efficiency' ? '0.15' : '0.11'}
                               strokeLinejoin="miter"
                             />
@@ -834,8 +834,8 @@ export function TacticalGrid({
                                 <polygon
                                   key={`eff-wp-${idx}`}
                                   points={`${c.col + 0.43},${c.row + 0.30} ${c.col + 0.56},${c.row + 0.43} ${c.col + 0.43},${c.row + 0.56} ${c.col + 0.30},${c.row + 0.43}`}
-                                  fill="#081121"
-                                  stroke="#FFC86A"
+                                  fill="#080706"
+                                  stroke="#F7B955"
                                   strokeWidth="0.05"
                                   pointerEvents="none"
                                 />
@@ -851,7 +851,7 @@ export function TacticalGrid({
                     <polyline
                       points={buildSvgPolyline(simulation.revisedProposal.path, 0, 0)}
                       fill="none"
-                      stroke="#F4F6FB"
+                      stroke="#F5EBD8"
                       strokeWidth="0.11"
                       strokeDasharray="0.34 0.14"
                       strokeLinejoin="miter"
@@ -867,7 +867,7 @@ export function TacticalGrid({
 
                   {isFinalStage && simulation.selectedProposal?.path &&
                     (simulation.additionalProposals ?? []).some((proposal) => proposal.id === simulation.selectedProposal?.id) && (
-                      <polyline points={buildSvgPolyline(simulation.selectedProposal.path)} fill="none" stroke="#F4F6FB" strokeWidth=".17" strokeLinejoin="round" opacity=".9" pointerEvents="none" />
+                      <polyline points={buildSvgPolyline(simulation.selectedProposal.path)} fill="none" stroke="#F5EBD8" strokeWidth=".17" strokeLinejoin="round" opacity=".9" pointerEvents="none" />
                     )}
 
                   {/* Smooth Interpolated Replay Traversed Wake for Winning Route */}
@@ -880,7 +880,7 @@ export function TacticalGrid({
                           selectedPath.slice(0, Math.floor(clampedProgress) + 1)
                         )} ${robotStates.selected.x},${robotStates.selected.y}`}
                         fill="none"
-                        stroke="#F4F6FB"
+                        stroke="#F5EBD8"
                         strokeWidth="0.13"
                         strokeOpacity="0.92"
                         pointerEvents="none"
@@ -983,7 +983,7 @@ export function TacticalGrid({
 
               {/* Selected Cell Reticle Brackets */}
               {selectedCell && (
-                <g pointerEvents="none" stroke="#F4F6FB" strokeWidth="0.065" fill="none">
+                <g pointerEvents="none" stroke="#F5EBD8" strokeWidth="0.065" fill="none">
                   <path
                     d={`M ${selectedCell.col + 0.04} ${selectedCell.row + 0.26} V ${selectedCell.row + 0.04} H ${selectedCell.col + 0.26}`}
                   />
@@ -1030,7 +1030,7 @@ export function TacticalGrid({
                           y="0"
                           width="3.2"
                           height="0.66"
-                          fill="#0C1427"
+                          fill="#090909"
                           fillOpacity="0.95"
                           stroke="#FF8B83"
                           strokeWidth="0.045"
@@ -1041,7 +1041,7 @@ export function TacticalGrid({
                           textAnchor="middle"
                           fontSize="0.30"
                           fontFamily="JetBrains Mono, monospace"
-                          fill="#F4F6FB"
+                          fill="#F5EBD8"
                         >
                           {formatCoord(highlightedCoord)} · CLR {clr}c
                         </text>
@@ -1059,7 +1059,7 @@ export function TacticalGrid({
                   width="0.96"
                   height="0.96"
                   fill="none"
-                  stroke="#F4F6FB"
+                  stroke="#F5EBD8"
                   strokeOpacity="0.7"
                   strokeWidth="0.045"
                   pointerEvents="none"
@@ -1073,7 +1073,7 @@ export function TacticalGrid({
       {/* Integrated Bottom Arena Dock (2 Crisp Non-Overcrowded Instrument Rows) */}
       <div
         aria-label="Arena tool and layer dock"
-        className="bg-[#14191D] border-t border-[#344766] px-3 py-1.5 space-y-1.5 shrink-0"
+        className="bg-[#14191D] border-t border-[#3A3026] px-3 py-1.5 space-y-1.5 shrink-0"
       >
         {/* Row 1: Map Editor Tools, Preset Selector, Grid Dimensions, and Simulation/Playback Controls */}
         <div className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5">
@@ -1092,8 +1092,8 @@ export function TacticalGrid({
                   onClick={() => onSelectTool(item.id)}
                   className={`h-7 px-1.5 border rounded-[2px] text-[10px] font-mono flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     isActive
-                      ? 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
-                      : 'bg-[#081121] border-[#344766] text-[#B7C6DD] hover:border-[#607697] hover:text-[#F4F6FB]'
+                      ? 'bg-[#29241F] border-[#F7B955] text-[#F5EBD8]'
+                      : 'bg-[#080706] border-[#3A3026] text-[#C8B99F] hover:border-[#806B50] hover:text-[#F5EBD8]'
                   }`}
                 >
                   <Icon className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -1107,7 +1107,7 @@ export function TacticalGrid({
               disabled={!editable}
               onClick={onClearObstacles}
               title="Clear all obstacles"
-              className="h-7 px-1.5 border border-[#344766] bg-[#081121] hover:bg-[#223351] hover:border-[#FF8B83]/60 text-[#B7C6DD] hover:text-[#F4F6FB] disabled:opacity-40 disabled:cursor-not-allowed rounded-[2px] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+              className="h-7 px-1.5 border border-[#3A3026] bg-[#080706] hover:bg-[#29241F] hover:border-[#FF8B83]/60 text-[#C8B99F] hover:text-[#F5EBD8] disabled:opacity-40 disabled:cursor-not-allowed rounded-[2px] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
             >
               <Trash2 className="w-3 h-3" aria-hidden="true" />
               <span>Clear</span>
@@ -1127,16 +1127,16 @@ export function TacticalGrid({
                 const found = presets.find((p) => p.id === e.target.value);
                 if (found) onSelectPreset(found);
               }}
-              className="h-7 px-1.5 bg-[#081121] border border-[#344766] hover:border-[#607697] text-[10px] font-mono text-[#F4F6FB] rounded-[2px] cursor-pointer focus:outline-none focus:border-[#FFC86A]"
+              className="h-7 px-1.5 bg-[#080706] border border-[#3A3026] hover:border-[#806B50] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] cursor-pointer focus:outline-none focus:border-[#F7B955]"
             >
               {presets.map((p) => (
-                <option key={p.id} value={p.id} className="bg-[#0C1427]">
+                <option key={p.id} value={p.id} className="bg-[#090909]">
                   {p.name}
                 </option>
               ))}
             </select>
 
-            <div className="flex items-center border border-[#344766] bg-[#081121] rounded-[2px]">
+            <div className="flex items-center border border-[#3A3026] bg-[#080706] rounded-[2px]">
               {(['compact', 'standard', 'extended'] as Exclude<GridPresetSize, 'custom'>[]).map((sz) => {
                 const dim = GRID_SIZE_DIMENSIONS[sz];
                 const active = gridSize === sz;
@@ -1148,8 +1148,8 @@ export function TacticalGrid({
                     onClick={() => onChangeGridSize(sz)}
                     className={`h-7 px-1.5 text-[10px] font-mono transition-colors cursor-pointer disabled:opacity-40 ${
                       active
-                        ? 'bg-[#223351] text-[#FFC86A] font-semibold'
-                        : 'text-[#8EA4C2] hover:text-[#F4F6FB]'
+                        ? 'bg-[#29241F] text-[#F7B955] font-semibold'
+                        : 'text-[#9C8C76] hover:text-[#F5EBD8]'
                     }`}
                   >
                     {dim.cols}×{dim.rows}
@@ -1163,13 +1163,13 @@ export function TacticalGrid({
           <div className="flex items-center gap-1 shrink-0">
             {stage === 'replay' && selectedPath && selectedPath.length > 1 ? (
               <>
-                <div className="flex items-center border border-[#344766] bg-[#081121] rounded-[2px]">
+                <div className="flex items-center border border-[#3A3026] bg-[#080706] rounded-[2px]">
                   <button
                     type="button"
                     aria-label="Step route backward"
                     disabled={clampedProgress <= 0.01}
                     onClick={() => onStepPlayback(-1)}
-                    className="h-7 w-6 flex items-center justify-center text-[#B7C6DD] hover:text-[#F4F6FB] disabled:opacity-35 cursor-pointer"
+                    className="h-7 w-6 flex items-center justify-center text-[#C8B99F] hover:text-[#F5EBD8] disabled:opacity-35 cursor-pointer"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -1177,7 +1177,7 @@ export function TacticalGrid({
                     type="button"
                     aria-label={isPlayingPlayback ? 'Pause route playback' : 'Play route playback'}
                     onClick={onTogglePlayback}
-                    className="h-7 px-2 border-x border-[#344766] flex items-center gap-1 text-[10px] font-mono text-[#F4F6FB] hover:bg-[#223351] cursor-pointer"
+                    className="h-7 px-2 border-x border-[#3A3026] flex items-center gap-1 text-[10px] font-mono text-[#F5EBD8] hover:bg-[#29241F] cursor-pointer"
                   >
                     {isPlayingPlayback ? (
                       <Pause className="w-3 h-3" aria-hidden="true" />
@@ -1191,7 +1191,7 @@ export function TacticalGrid({
                     aria-label="Step route forward"
                     disabled={clampedProgress >= maxPlaybackStep - 0.01}
                     onClick={() => onStepPlayback(1)}
-                    className="h-7 w-6 flex items-center justify-center text-[#B7C6DD] hover:text-[#F4F6FB] disabled:opacity-35 cursor-pointer"
+                    className="h-7 w-6 flex items-center justify-center text-[#C8B99F] hover:text-[#F5EBD8] disabled:opacity-35 cursor-pointer"
                   >
                     <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
@@ -1209,14 +1209,14 @@ export function TacticalGrid({
                   className="w-14 xl:w-16 tactical-slider"
                 />
 
-                <span className="text-[10px] font-mono text-[#B7C6DD] tabular-nums">
+                <span className="text-[10px] font-mono text-[#C8B99F] tabular-nums">
                   {String(clampedStepInt).padStart(2, '0')}/{String(maxPlaybackStep).padStart(2, '0')}
                 </span>
 
                 <button
                   type="button"
                   onClick={onToggleSpeed}
-                  className="h-7 px-1.5 border border-[#344766] bg-[#081121] hover:bg-[#223351] text-[10px] font-mono text-[#B7C6DD] hover:text-[#F4F6FB] rounded-[2px] cursor-pointer"
+                  className="h-7 px-1.5 border border-[#3A3026] bg-[#080706] hover:bg-[#29241F] text-[10px] font-mono text-[#C8B99F] hover:text-[#F5EBD8] rounded-[2px] cursor-pointer"
                 >
                   {playbackSpeed}x
                 </button>
@@ -1227,7 +1227,7 @@ export function TacticalGrid({
                   type="button"
                   disabled={!editable}
                   onClick={onResetPreset}
-                  className="h-7 px-2 border border-[#344766] bg-[#081121] hover:bg-[#223351] text-[10px] font-mono text-[#B7C6DD] hover:text-[#F4F6FB] disabled:opacity-40 rounded-[2px] flex items-center gap-1 cursor-pointer"
+                  className="h-7 px-2 border border-[#3A3026] bg-[#080706] hover:bg-[#29241F] text-[10px] font-mono text-[#C8B99F] hover:text-[#F5EBD8] disabled:opacity-40 rounded-[2px] flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" aria-hidden="true" />
                   <span>Reset</span>
@@ -1236,9 +1236,9 @@ export function TacticalGrid({
                   type="button"
                   disabled={isRunning}
                   onClick={simulation ? onReplaySimulation : onLaunchSimulation}
-                  className="h-7 px-2 border border-[#FFC86A]/70 bg-[#223351] hover:bg-[#252E35] text-[10px] font-mono text-[#F4F6FB] disabled:opacity-40 rounded-[2px] flex items-center gap-1 cursor-pointer"
+                  className="h-7 px-2 border border-[#F7B955]/70 bg-[#29241F] hover:bg-[#252E35] text-[10px] font-mono text-[#F5EBD8] disabled:opacity-40 rounded-[2px] flex items-center gap-1 cursor-pointer"
                 >
-                  <Play className="w-3 h-3 text-[#FFC86A] fill-current" aria-hidden="true" />
+                  <Play className="w-3 h-3 text-[#F7B955] fill-current" aria-hidden="true" />
                   <span>{simulation ? 'Replay' : 'Run'}</span>
                 </button>
               </>
@@ -1252,14 +1252,14 @@ export function TacticalGrid({
             {(
               [
                 { key: 'clearanceField', label: 'Safety Field', color: '#FF8B83' },
-                { key: 'exploredNodes', label: 'Explored', color: '#B7C6DD' },
-                { key: 'frontier', label: 'Frontier', color: '#F4F6FB' },
-                { key: 'efficiency', label: 'Efficiency', color: '#FFC86A' },
-                { key: 'safety', label: 'Safety', color: '#72E1CF' },
+                { key: 'exploredNodes', label: 'Explored', color: '#C8B99F' },
+                { key: 'frontier', label: 'Frontier', color: '#F5EBD8' },
+                { key: 'efficiency', label: 'Efficiency', color: '#F7B955' },
+                { key: 'safety', label: 'Safety', color: '#9BC5AC' },
                 ...(showRevised
-                  ? [{ key: 'revised' as const, label: 'Revised', color: '#F4F6FB' }]
+                  ? [{ key: 'revised' as const, label: 'Revised', color: '#F5EBD8' }]
                   : []),
-                { key: 'baseline', label: 'Baseline', color: '#A9BCD8' },
+                { key: 'baseline', label: 'Baseline', color: '#B7AA94' },
               ] as const
             ).map((item) => {
               const active = layers[item.key];
@@ -1271,13 +1271,13 @@ export function TacticalGrid({
                   onClick={() => onToggleLayer(item.key)}
                   className={`h-6 px-2 border rounded-[2px] text-[10px] font-mono flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#223351] border-[#4A5860] text-[#F4F6FB]'
-                      : 'bg-[#081121] border-[#344766] text-[#8EA4C2] hover:text-[#B7C6DD]'
+                      ? 'bg-[#29241F] border-[#4A5860] text-[#F5EBD8]'
+                      : 'bg-[#080706] border-[#3A3026] text-[#9C8C76] hover:text-[#C8B99F]'
                   }`}
                 >
                   <span
                     className="w-1.5 h-1.5 shrink-0"
-                    style={{ backgroundColor: active ? item.color : '#607697' }}
+                    style={{ backgroundColor: active ? item.color : '#806B50' }}
                     aria-hidden="true"
                   />
                   <span>{item.label}</span>
@@ -1293,7 +1293,7 @@ export function TacticalGrid({
               role="group"
               aria-label="Route emphasis selection"
             >
-              <span className="text-[#8EA4C2] mr-0.5">ROUTE:</span>
+              <span className="text-[#9C8C76] mr-0.5">ROUTE:</span>
               {(
                 [
                   { id: 'all', label: 'All' },
@@ -1309,8 +1309,8 @@ export function TacticalGrid({
                   onClick={() => onChangeRouteFocus(opt.id)}
                   className={`h-6 px-2 border rounded-[2px] cursor-pointer transition-colors ${
                     routeFocus === opt.id
-                      ? 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
-                      : 'bg-[#081121] border-[#344766] text-[#8EA4C2] hover:text-[#F4F6FB]'
+                      ? 'bg-[#29241F] border-[#F7B955] text-[#F5EBD8]'
+                      : 'bg-[#080706] border-[#3A3026] text-[#9C8C76] hover:text-[#F5EBD8]'
                   }`}
                 >
                   {opt.label}
