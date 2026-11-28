@@ -4,7 +4,7 @@ export const GRID_ROWS = 16;
 export const GRID_COLS = 16;
 
 export const GRID_SIZE_DIMENSIONS: Record<
-  GridPresetSize,
+  Exclude<GridPresetSize, 'custom'>,
   { rows: number; cols: number; label: string }
 > = {
   compact: { rows: 12, cols: 12, label: '12 × 12 Compact' },
@@ -192,9 +192,12 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
 
 export function createGridFromPreset(
   preset: ScenarioPreset,
-  size: GridPresetSize = 'standard'
+  size: Exclude<GridPresetSize, 'custom'> | { rows: number; cols: number } = 'standard'
 ): GridConfig {
-  const { rows, cols } = GRID_SIZE_DIMENSIONS[size];
+  const { rows, cols } = typeof size === 'string' ? GRID_SIZE_DIMENSIONS[size] : size;
+  if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 8 || cols < 8 || rows > 32 || cols > 32) {
+    throw new RangeError('Grid dimensions must be whole numbers from 8 to 32.');
+  }
   const obstacles: boolean[][] = Array.from({ length: rows }, () =>
     Array.from({ length: cols }, () => false)
   );

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ScenarioPreset } from '../types/simulation';
 
 export const MAP_PALETTES: Record<ScenarioPreset['theme'], {
@@ -19,29 +20,50 @@ export const MAP_PALETTES: Record<ScenarioPreset['theme'], {
 
 export function MapObstacle({ theme, x, y }: { theme: ScenarioPreset['theme']; x: number; y: number }) {
   const p = MAP_PALETTES[theme];
-  const circle = ['garden', 'orchard', 'wetland', 'frost', 'lunar'].includes(theme);
+  const dark = '#14202b';
+  let art: ReactNode;
+  switch (theme) {
+    case 'forge':
+      art = <><rect x=".12" y=".17" width=".76" height=".68" rx=".08" fill="#704b37" stroke={dark} strokeWidth=".08"/><path d="M.19.3H.81M.19.72H.81" stroke="#d89852" strokeWidth=".07"/><circle cx=".5" cy=".51" r=".19" fill="#252b30" stroke="#e2ac6d" strokeWidth=".07"/><circle cx=".5" cy=".51" r=".07" fill="#ffcb72"/></>;
+      break;
+    case 'dunes':
+      art = <><path d="M.11.72L.24.34.54.17.83.32.9.7.59.87.25.84Z" fill="#a27e54" stroke={dark} strokeWidth=".075"/><path d="M.24.34L.51.47.83.32M.51.47L.59.87" fill="none" stroke="#e1bd81" strokeWidth=".055"/><path d="M.2.72L.43.68" stroke="#66513d" strokeWidth=".06"/></>;
+      break;
+    case 'harbor':
+      art = <><rect x=".13" y=".14" width=".74" height=".74" rx=".04" fill="#9b6d49" stroke={dark} strokeWidth=".075"/><path d="M.18.22L.5.38.82.22M.18.79L.5.63.82.79M.5.38V.63" fill="none" stroke="#e4b582" strokeWidth=".07"/><path d="M.3.18V.82M.7.18V.82" stroke="#634733" strokeWidth=".04"/></>;
+      break;
+    case 'garden':
+      art = <><rect x=".16" y=".2" width=".68" height=".66" rx=".18" fill="#567b55" stroke={dark} strokeWidth=".075"/><path d="M.18.54Q.42.21.8.39M.22.7Q.52.48.8.64" fill="none" stroke="#b0d287" strokeWidth=".07"/><circle cx=".55" cy=".36" r=".08" fill="#c6e19a"/></>;
+      break;
+    case 'frost':
+      art = <><path d="M.5.08L.74.35.83.75.52.91.16.73.25.33Z" fill="#75b1c7" stroke={dark} strokeWidth=".075"/><path d="M.5.08L.52.91M.25.33L.74.35M.16.73L.52.53.83.75" fill="none" stroke="#e7faff" strokeWidth=".055"/><path d="M.5.08L.74.35.52.53Z" fill="#c6eef4" opacity=".7"/></>;
+      break;
+    case 'circuit':
+      art = <><rect x=".12" y=".17" width=".76" height=".68" rx=".09" fill="#315d62" stroke={dark} strokeWidth=".075"/><rect x=".24" y=".28" width=".52" height=".42" rx=".035" fill="#16343d" stroke="#7edbd1" strokeWidth=".055"/><path d="M.34.78H.66M.35.44H.65" stroke="#b1f2dc" strokeWidth=".07"/><circle cx=".73" cy=".78" r=".035" fill="#ffe080"/></>;
+      break;
+    case 'canyon':
+      art = <><path d="M.12.78L.2.39.37.22.76.22.88.49.78.83.4.9Z" fill="#a9684e" stroke={dark} strokeWidth=".075"/><path d="M.2.39L.42.51.76.22M.42.51L.4.9" fill="none" stroke="#e7a87c" strokeWidth=".07"/><path d="M.54.33L.72.33" stroke="#efc49a" strokeWidth=".045"/></>;
+      break;
+    case 'orchard':
+      art = <><ellipse cx=".5" cy=".78" rx=".18" ry=".1" fill="#283927"/><rect x=".44" y=".46" width=".12" height=".31" fill="#8a6747" stroke={dark} strokeWidth=".04"/><circle cx=".36" cy=".38" r=".23" fill="#679e5e" stroke={dark} strokeWidth=".065"/><circle cx=".63" cy=".37" r=".23" fill="#78b16c" stroke={dark} strokeWidth=".065"/><circle cx=".51" cy=".23" r=".22" fill="#9bc878" stroke={dark} strokeWidth=".065"/><circle cx=".33" cy=".31" r=".055" fill="#e2b474"/></>;
+      break;
+    case 'lunar':
+      art = <><ellipse cx=".5" cy=".52" rx=".41" ry=".35" fill="#747b90" stroke={dark} strokeWidth=".075"/><ellipse cx=".5" cy=".48" rx=".27" ry=".19" fill="#394454" stroke="#d0d4df" strokeWidth=".065"/><path d="M.2.48Q.5.18.82.48" fill="none" stroke="#e4e4ed" strokeWidth=".06"/><circle cx=".73" cy=".7" r=".045" fill="#aeb8c8"/></>;
+      break;
+    case 'plaza':
+      art = <><circle cx=".5" cy=".51" r=".38" fill="#9e9071" stroke={dark} strokeWidth=".08"/><circle cx=".5" cy=".51" r=".26" fill="#4b8b9e" stroke="#e6cd94" strokeWidth=".065"/><circle cx=".5" cy=".51" r=".11" fill="#d9d0ae"/><path d="M.5.2V.32M.5.7V.82M.2.5H.32M.68.5H.8" stroke="#dcecf0" strokeWidth=".045"/></>;
+      break;
+    case 'wetland':
+      art = <><ellipse cx=".5" cy=".69" rx=".37" ry=".2" fill="#487c72" stroke={dark} strokeWidth=".065"/><path d="M.27.76Q.26.39.36.19M.5.78Q.48.33.55.13M.72.77Q.69.36.79.26" fill="none" stroke="#a4c778" strokeWidth=".08" strokeLinecap="round"/><path d="M.32.37L.19.29M.55.31L.69.23M.7.48L.83.42" stroke="#d1dda2" strokeWidth=".055"/></>;
+      break;
+    case 'quarantine':
+      art = <><rect x=".1" y=".17" width=".8" height=".66" rx=".035" fill="#6c5051" stroke={dark} strokeWidth=".08"/><path d="M.17.31H.83M.17.69H.83" stroke="#edb083" strokeWidth=".075"/><path d="M.37.22L.63.78M.57.22L.83.69" stroke="#eac271" strokeWidth=".075"/><rect x=".42" y=".4" width=".16" height=".19" fill="#283035" stroke="#ffcc76" strokeWidth=".04"/></>;
+  }
   return (
     <g transform={`translate(${x}, ${y})`} pointerEvents="none" aria-hidden="true">
-      {circle ? (
-        <>
-          <circle cx="0.5" cy="0.5" r="0.39" fill={p.obstacle} stroke={p.edge} strokeWidth="0.055" />
-          <circle cx="0.5" cy="0.5" r={theme === 'lunar' ? '0.2' : '0.27'} fill="none" stroke={p.detail} strokeWidth="0.035" opacity="0.75" />
-          {theme === 'orchard' || theme === 'garden' || theme === 'wetland' ? (
-            <circle cx="0.42" cy="0.39" r="0.1" fill={p.detail} opacity="0.5" />
-          ) : <circle cx="0.39" cy="0.37" r="0.045" fill={p.detail} />}
-        </>
-      ) : theme === 'canyon' || theme === 'dunes' ? (
-        <>
-          <path d="M .14 .75 L .31 .23 L .68 .16 L .86 .58 L .66 .86 Z" fill={p.obstacle} stroke={p.edge} strokeWidth=".05" />
-          <path d="M .31 .23 L .48 .52 L .14 .75 M .48 .52 L .86 .58" fill="none" stroke={p.detail} strokeWidth=".03" opacity=".65" />
-        </>
-      ) : (
-        <>
-          <rect x=".12" y=".12" width=".76" height=".76" rx={theme === 'plaza' ? '.12' : '.035'} fill={p.obstacle} stroke={p.edge} strokeWidth=".055" />
-          <path d="M .24 .35 H .76 M .24 .65 H .76" stroke={p.detail} strokeWidth=".035" opacity=".8" />
-          {theme === 'circuit' || theme === 'harbor' ? <circle cx=".5" cy=".5" r=".075" fill={p.accent} /> : null}
-        </>
-      )}
+      <ellipse cx=".51" cy=".84" rx=".38" ry=".1" fill="#0b1420" opacity=".6" />
+      {art}
+      <path d="M.14.12H.34" stroke={p.detail} strokeWidth=".03" opacity=".6" />
     </g>
   );
 }
@@ -49,18 +71,23 @@ export function MapObstacle({ theme, x, y }: { theme: ScenarioPreset['theme']; x
 export function MapFloorDetail({ theme, x, y }: { theme: ScenarioPreset['theme']; x: number; y: number }) {
   const p = MAP_PALETTES[theme];
   const seed = (x * 13 + y * 7) % 11;
-  if (seed > 2) return null;
   return (
-    <g transform={`translate(${x}, ${y})`} pointerEvents="none" aria-hidden="true" opacity=".34" stroke={p.detail} fill="none" strokeWidth=".025">
-      {['forge', 'circuit', 'quarantine', 'harbor'].includes(theme) ? (
-        <path d="M .12 .2 H .3 M .12 .2 V .4 M .7 .8 H .88 M .88 .6 V .8" />
-      ) : ['garden', 'orchard', 'wetland'].includes(theme) ? (
-        <path d="M .34 .74 Q .39 .48 .62 .28 M .4 .54 Q .25 .37 .24 .27 M .48 .46 Q .66 .46 .72 .55" />
-      ) : ['frost', 'lunar'].includes(theme) ? (
-        <circle cx=".5" cy=".5" r=".19" strokeDasharray=".06 .08" />
-      ) : ['dunes', 'canyon'].includes(theme) ? (
-        <path d="M .15 .58 Q .32 .45 .5 .58 T .85 .58 M .25 .72 Q .5 .61 .74 .72" />
-      ) : <path d="M .17 .17 H .83 V .83 H .17 Z" />}
+    <g transform={`translate(${x}, ${y})`} pointerEvents="none" aria-hidden="true" fill="none">
+      <path d="M.035.96V.035H.96" stroke={p.detail} strokeWidth=".025" opacity=".22" />
+      <path d="M.1.96H.96V.1" stroke="#08121d" strokeWidth=".05" opacity=".32" />
+      {seed <= 2 && (
+        <g opacity=".53" stroke={p.detail} strokeWidth=".035">
+          {['forge', 'circuit', 'quarantine', 'harbor'].includes(theme) ? (
+            <><path d="M.17.25H.32M.17.25V.4M.68.76H.83M.83.6V.76"/><circle cx=".5" cy=".5" r=".04" fill={p.accent}/></>
+          ) : ['garden', 'orchard', 'wetland'].includes(theme) ? (
+            <><path d="M.34.74Q.39.48.62.28M.4.54Q.25.37.24.27M.48.46Q.66.46.72.55"/><circle cx=".72" cy=".57" r=".04" fill={p.detail}/></>
+          ) : ['frost', 'lunar'].includes(theme) ? (
+            <><circle cx=".5" cy=".5" r=".2" strokeDasharray=".08 .08"/><circle cx=".22" cy=".24" r=".04" fill={p.detail}/></>
+          ) : ['dunes', 'canyon'].includes(theme) ? (
+            <path d="M.12.58Q.32.43.5.58T.88.58M.22.74Q.5.62.77.74" />
+          ) : <path d="M.17.17H.83V.83H.17Z" />}
+        </g>
+      )}
     </g>
   );
 }
@@ -83,13 +110,14 @@ export function MapRobotShell({ theme }: { theme: ScenarioPreset['theme'] }) {
 
 export function MapThumbnail({ preset }: { preset: ScenarioPreset }) {
   const p = MAP_PALETTES[preset.theme];
+  const obstacleSet = new Set(preset.obstacles.map(([r, c]) => `${r},${c}`));
   return (
     <svg viewBox="0 0 16 16" className="w-full aspect-square rounded-[3px]" role="img" aria-label={`${preset.name} map preview`}>
       <rect width="16" height="16" fill={p.floor} />
-      <path d="M0 4H16M0 8H16M0 12H16M4 0V16M8 0V16M12 0V16" stroke={p.grid} strokeWidth=".12" />
-      {preset.obstacles.map(([r,c], i) => <rect key={i} x={c + .12} y={r + .12} width=".76" height=".76" rx={['garden','orchard','wetland','frost','lunar'].includes(preset.theme) ? '.38' : '.08'} fill={p.obstacle} stroke={p.edge} strokeWidth=".07" />)}
-      <circle cx={preset.start.col + .5} cy={preset.start.row + .5} r=".4" fill="#53A99A" stroke="#101316" strokeWidth=".15" />
-      <circle cx={preset.goal.col + .5} cy={preset.goal.row + .5} r=".4" fill="#D69A43" stroke="#101316" strokeWidth=".15" />
+      {Array.from({length: 16}, (_, r) => Array.from({length: 16}, (_, c) => <g key={`${r}-${c}`}><rect x={c} y={r} width="1" height="1" fill={(r+c)%2 ? p.alternate : p.floor} stroke={p.grid} strokeWidth=".025"/>{!obstacleSet.has(`${r},${c}`) && <MapFloorDetail theme={preset.theme} x={c} y={r}/>}</g>))}
+      {preset.obstacles.map(([r,c], i) => <MapObstacle key={i} theme={preset.theme} x={c} y={r} />)}
+      <circle cx={preset.start.col + .5} cy={preset.start.row + .5} r=".4" fill="#72E1CF" stroke="#0C1427" strokeWidth=".15" />
+      <circle cx={preset.goal.col + .5} cy={preset.goal.row + .5} r=".4" fill="#FFC86A" stroke="#0C1427" strokeWidth=".15" />
     </svg>
   );
 }

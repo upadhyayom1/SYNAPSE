@@ -1,29 +1,86 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-display: "Chakra Petch", system-ui, sans-serif;
   --font-sans: "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-bg-main: #101316;
-  --color-bg-surface: #171C20;
-  --color-bg-elevated: #1D2429;
-  --color-bg-recessed: #0B0E10;
-  --color-grid-line: #343D42;
-  --color-border-subtle: #252D32;
-  --color-border-strong: #39444B;
+  --color-bg-main: #0C1427;
+  --color-bg-surface: #17233C;
+  --color-bg-elevated: #223351;
+  --color-bg-recessed: #081121;
+  --color-grid-line: #415574;
+  --color-border-subtle: #344766;
+  --color-border-strong: #607697;
 
-  --color-text-primary: #E5E8E8;
-  --color-text-secondary: #929DA1;
-  --color-text-muted: #657176;
+  --color-text-primary: #F4F6FB;
+  --color-text-secondary: #B7C6DD;
+  --color-text-muted: #8EA4C2;
 
-  --color-agent-efficiency: #D69A43;
-  --color-agent-safety: #53A99A;
-  --color-agent-judge: #D9DDE0;
-  --color-agent-baseline: #8B98A5;
+  --color-agent-efficiency: #FFC86A;
+  --color-agent-safety: #72E1CF;
+  --color-agent-judge: #E6EFFF;
+  --color-agent-baseline: #A9BCD8;
 
-  --color-status-success: #65A982;
-  --color-status-error: #D46D64;
+  --color-status-success: #7AD7A6;
+  --color-status-error: #FF8B83;
+}
+
+.game-shell {
+  background-color: #0C1427;
+  background-image:
+    radial-gradient(circle at 17% 14%, rgba(95, 110, 216, .22), transparent 34%),
+    radial-gradient(circle at 88% 78%, rgba(55, 190, 176, .16), transparent 35%),
+    linear-gradient(135deg, #0C1427, #111d37 53%, #0C1427);
+}
+
+.game-shell [class~="bg-[#17233C]"],
+.game-shell [class~="bg-[#223351]"] {
+  background-color: rgba(27, 43, 75, .8);
+  backdrop-filter: blur(18px);
+  box-shadow: inset 0 1px rgba(221, 237, 255, .07), 0 9px 32px rgba(3, 8, 26, .16);
+}
+
+.game-shell section,
+.game-shell aside,
+.game-glass-panel {
+  border-radius: 16px;
+}
+
+.game-glass-panel {
+  background: linear-gradient(140deg, rgba(44, 63, 102, .8), rgba(18, 32, 59, .78));
+  border: 1px solid rgba(150, 189, 236, .26);
+  box-shadow: inset 0 1px rgba(229, 241, 255, .12), 0 12px 32px rgba(4, 10, 28, .2);
+  backdrop-filter: blur(20px);
+}
+
+.game-shell button,
+.game-shell select,
+.game-input {
+  border-radius: 9px;
+}
+
+.game-button {
+  background: linear-gradient(135deg, #FFC86A, #FF9E78);
+  color: #081121;
+  font-weight: 700;
+  border: 1px solid #ffe4ae;
+  box-shadow: 0 3px 0 #a46c57;
+  cursor: pointer;
+}
+
+.game-button:focus-visible,
+.game-input:focus-visible {
+  outline: 2px solid #72E1CF;
+  outline-offset: 2px;
+}
+
+.game-input {
+  height: 36px;
+  padding: 0 10px;
+  color: #F4F6FB;
+  background: rgba(7, 15, 33, .65);
+  border: 1px solid #607697;
 }
 
 @layer base {
@@ -31,8 +88,8 @@
   body,
   #root {
     height: 100%;
-    background-color: #101316;
-    color: #E5E8E8;
+    background-color: #0C1427;
+    color: #F4F6FB;
     font-family: var(--font-sans);
     letter-spacing: 0.005em;
   }
@@ -96,7 +153,7 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #0B0E10;
+  background: #081121;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -118,8 +175,8 @@ input[type="range"].tactical-slider {
 
 input[type="range"].tactical-slider::-webkit-slider-runnable-track {
   height: 6px;
-  background: #0B0E10;
-  border: 1px solid #343D42;
+  background: #081121;
+  border: 1px solid #415574;
 }
 
 input[type="range"].tactical-slider::-webkit-slider-thumb {
@@ -127,14 +184,14 @@ input[type="range"].tactical-slider::-webkit-slider-thumb {
   appearance: none;
   width: 12px;
   height: 16px;
-  background: #E5E8E8;
-  border: 1px solid #0B0E10;
+  background: #F4F6FB;
+  border: 1px solid #081121;
   margin-top: -6px;
   border-radius: 1px;
 }
 
 input[type="range"].tactical-slider:focus-visible::-webkit-slider-thumb {
-  outline: 2px solid #D69A43;
+  outline: 2px solid #FFC86A;
   outline-offset: 1px;
 }
 
