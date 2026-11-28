@@ -30,7 +30,7 @@ import {
   ROW_LABELS,
 } from '../engine/pathfinding';
 import { GRID_SIZE_DIMENSIONS } from '../engine/presets';
-import { MAP_PALETTES, MapFloorDetail, MapObstacle, MapRobotShell } from './MapArt';
+import { MAP_PALETTES, MapBackdrop, MapFloorDetail, MapObstacle, MapRobotShell } from './MapArt';
 import {
   BaselineBotGroup,
   EfficiencyBotGroup,
@@ -473,6 +473,7 @@ export function TacticalGrid({
                 stroke={palette.edge}
                 strokeWidth="0.055"
               />
+              <MapBackdrop theme={activePreset.theme} rows={grid.rows} cols={grid.cols} />
 
               {/* Hover Row & Column Crosshair Guide Bands */}
               {hovered && (
@@ -518,8 +519,9 @@ export function TacticalGrid({
                         width="1"
                         height="1"
                         fill={(r + c) % 2 === 0 ? palette.floor : palette.alternate}
+                        fillOpacity=".74"
                         stroke={palette.grid}
-                        strokeWidth="0.03"
+                        strokeWidth="0.017"
                         className={
                           editable && tool !== 'select'
                             ? 'cursor-crosshair'

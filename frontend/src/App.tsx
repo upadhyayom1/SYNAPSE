@@ -19,7 +19,6 @@ import { createGridFromPreset, SCENARIO_PRESETS } from './engine/presets';
 import { computeClearanceMap } from './engine/pathfinding';
 import { runFullSimulation } from './engine/debateEngine';
 import {
-  buildInitialMissionArchive,
   computeAggregateStats,
   createMissionRecordFromSimulation,
   DEFAULT_SETTINGS,
@@ -83,21 +82,10 @@ export default function App() {
   const [savedUserRecords, setSavedUserRecords] = useState<MissionRecord[]>(() =>
     loadSavedMissionReports()
   );
-  const [baseRecords] = useState<MissionRecord[]>(() => buildInitialMissionArchive());
-  const missionRecords = useMemo(() => {
-    const seen = new Set<string>();
-    const merged: MissionRecord[] = [];
-    for (const r of [...savedUserRecords, ...baseRecords]) {
-      if (!seen.has(r.id)) {
-        seen.add(r.id);
-        merged.push(r);
-      }
-    }
-    return merged;
-  }, [savedUserRecords, baseRecords]);
+  const missionRecords = savedUserRecords;
 
   const [selectedArchiveId, setSelectedArchiveId] = useState<string | null>(null);
-  const nextMissionNumRef = useRef<number>(107 + savedUserRecords.length);
+  const nextMissionNumRef = useRef<number>(1 + savedUserRecords.length);
 
   // Mission Lab tactical state
   const [activePreset, setActivePreset] = useState<ScenarioPreset>(DEFAULT_MAP);

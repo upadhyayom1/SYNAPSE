@@ -13,6 +13,7 @@ import type {
 } from '../types/simulation';
 import type { AggregateStats } from '../data/mockArchive';
 import { AgentGlyph } from './AgentGlyph';
+import { MapThumbnail } from './MapArt';
 
 interface OverviewDashboardProps {
   records: MissionRecord[];
@@ -137,7 +138,7 @@ export function OverviewDashboard({
         </section>
 
         {/* Compact Technical KPI Telemetry Strip */}
-        <section
+        {records.length > 0 && <section
           aria-label="Simulation summary statistics"
           className="grid grid-cols-2 lg:grid-cols-4 gap-3"
         >
@@ -194,14 +195,24 @@ export function OverviewDashboard({
               Avg latency {stats.avgMultiAgentLatencyMs}ms vs {stats.avgBaselineLatencyMs}ms
             </div>
           </div>
-        </section>
+        </section>}
+
+        {records.length === 0 && (
+          <section className="game-glass-panel p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[16px] font-semibold text-[#F4F6FB]">Your arena is ready</h2>
+              <p className="text-[12px] text-[#B7C6DD]">Choose a world below to run your first local route comparison. Saved runs will appear here.</p>
+            </div>
+            <button type="button" onClick={onCreateNewMission} className="game-button h-9 px-4 text-[12px]">Start a mission</button>
+          </section>
+        )}
 
         {/* Main 2-Column Command Deck */}
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-4 items-start">
+        <div className={`grid grid-cols-1 ${records.length > 0 ? 'xl:grid-cols-[minmax(0,1fr)_380px]' : ''} gap-4 items-start`}>
           {/* Left Column: Recent Simulation Sessions + Sector Launchpad */}
           <div className="space-y-4 min-w-0">
             {/* Recent Simulation Sessions Table */}
-            <section className="bg-[#17233C] border border-[#344766]">
+            {records.length > 0 && <section className="bg-[#17233C] border border-[#344766]">
               <div className="px-4 py-3 bg-[#14191D] border-b border-[#344766] flex items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-[14px] font-semibold text-[#F4F6FB]">
@@ -315,13 +326,13 @@ export function OverviewDashboard({
                   </tbody>
                 </table>
               </div>
-            </section>
+            </section>}
 
             {/* Quick Sector Launchpad */}
             <section className="bg-[#17233C] border border-[#344766]">
               <div className="px-4 py-3 bg-[#14191D] border-b border-[#344766] flex items-center justify-between">
                 <h2 className="font-display text-[14px] font-semibold text-[#F4F6FB]">
-                  Tactical Sector Launchpad
+                  Choose a world
                 </h2>
                 <span className="text-[10px] font-mono text-[#8EA4C2]">
                   {presets.length} PRECONFIGURED ARENAS
@@ -336,6 +347,9 @@ export function OverviewDashboard({
                     onClick={() => onLaunchPreset(preset)}
                     className="text-left p-3.5 bg-[#0C1427] hover:bg-[#223351] border border-[#344766] hover:border-[#607697] transition-colors cursor-pointer group flex flex-col justify-between gap-2.5"
                   >
+                    <div className="w-full overflow-hidden rounded-xl border border-[#607697] aspect-square [&_svg]:w-full [&_svg]:h-full">
+                      <MapThumbnail preset={preset} />
+                    </div>
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <span className="text-[10px] font-mono text-[#FFC86A] tracking-[0.08em]">
@@ -348,9 +362,7 @@ export function OverviewDashboard({
                       <h3 className="font-display text-[14px] font-semibold text-[#F4F6FB] group-hover:text-white">
                         {preset.name}
                       </h3>
-                      <p className="text-[12px] text-[#B7C6DD] mt-1 leading-relaxed">
-                        {preset.summary}
-                      </p>
+                      <p className="text-[12px] text-[#B7C6DD] mt-1 leading-relaxed">{preset.challenge}</p>
                     </div>
                     <div className="flex items-center justify-between pt-2 border-t border-[#1E252A] text-[10px] font-mono text-[#B7C6DD] group-hover:text-[#F4F6FB]">
                       <span>MIN CLEARANCE {preset.recommendedClearance}C</span>
@@ -366,7 +378,7 @@ export function OverviewDashboard({
           </div>
 
           {/* Right Column: Agent Performance Overview + Recent Mission Activity */}
-          <div className="space-y-4">
+          {records.length > 0 && <div className="space-y-4">
             {/* Agent Performance Overview */}
             <section className="bg-[#17233C] border border-[#344766]">
               <div className="px-4 py-3 bg-[#14191D] border-b border-[#344766] flex items-center justify-between">
@@ -502,7 +514,7 @@ export function OverviewDashboard({
                 </span>
               </div>
             </section>
-          </div>
+          </div>}
         </div>
       </div>
     </div>

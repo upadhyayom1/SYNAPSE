@@ -56,17 +56,14 @@ export function createMissionRecordFromSimulation(
 ): MissionRecord {
   const rounds = estimateDebateRounds(simulation);
   const pathfindingSum =
-    (simulation.efficiencyInitial.metrics?.computeMs ?? 0.4) +
-    (simulation.safetyInitial.metrics?.computeMs ?? 0.6) +
+    (simulation.efficiencyInitial.metrics?.computeMs ?? 0) +
+    (simulation.safetyInitial.metrics?.computeMs ?? 0) +
     (simulation.revisedProposal?.metrics?.computeMs ?? 0);
 
-  // Realistic deterministic decision latency including structured debate & verification overhead
-  const multiAgentLatencyMs = Math.round(
-    320 + rounds * 410 + (simulation.revisedProposal ? 185 : 0) + pathfindingSum * 12
-  );
-  const baselineLatencyMs = Math.round(
-    115 + (simulation.baselineProposal.metrics?.computeMs ?? 0.35) * 14
-  );
+  // These are measured local search times, not estimated LLM or debate latency.
+  const multiAgentLatencyMs = Number((pathfindingSum +
+    (simulation.additionalProposals ?? []).reduce((sum, proposal) => sum + (proposal.metrics?.computeMs ?? 0), 0)).toFixed(2));
+  const baselineLatencyMs = Number((simulation.baselineProposal.metrics?.computeMs ?? 0).toFixed(2));
 
   return {
     id: `record-${missionNumber}-${simulation.runId}`,
@@ -235,8 +232,8 @@ export function computeAggregateStats(records: MissionRecord[]): AggregateStats 
     safetyWins,
     debateImprovedCount,
     parityCount,
-    avgMultiAgentLatencyMs: Math.round(maLatencySum / tDiv),
-    avgBaselineLatencyMs: Math.round(baseLatencySum / tDiv),
+    avgMultiAgentLatencyMs: Number((maLatencySum / tDiv).toFixed(2)),
+    avgBaselineLatencyMs: Number((baseLatencySum / tDiv).toFixed(2)),
     avgMultiAgentClearance: Number((maClearanceSum / fDiv).toFixed(2)),
     avgBaselineClearance: Number((baseClearanceSum / fDiv).toFixed(2)),
     avgMultiAgentDistance: Number((maDistSum / fDiv).toFixed(1)),
