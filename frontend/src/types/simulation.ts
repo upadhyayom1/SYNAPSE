@@ -188,6 +188,9 @@ export interface ScenarioPreset {
   code: string;
   name: string;
   summary: string;
+  /** Visual treatment only; route eligibility still comes from GridConfig. */
+  theme: 'forge' | 'dunes' | 'harbor' | 'garden' | 'frost' | 'circuit' | 'canyon' | 'orchard' | 'lunar' | 'plaza' | 'wetland' | 'quarantine';
+  challenge: string;
   recommendedEfficiency: number;
   recommendedClearance: number;
   start: Coord;

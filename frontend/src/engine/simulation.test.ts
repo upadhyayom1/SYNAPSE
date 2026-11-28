@@ -137,8 +137,10 @@ test('Initial mission archive generates verified diverse outcomes and coherent a
   );
 });
 
-test('All 5 presets scale cleanly across 12x12, 16x16, and 20x20 grid dimensions', () => {
-  assert.equal(SCENARIO_PRESETS.length, 5);
+test('All 12 themed presets scale cleanly across 12x12, 16x16, and 20x20 grid dimensions', () => {
+  assert.equal(SCENARIO_PRESETS.length, 12);
+  assert.equal(new Set(SCENARIO_PRESETS.map((p) => p.theme)).size, 12);
+  assert.equal(new Set(SCENARIO_PRESETS.map((p) => p.name)).size, 12);
 
   for (const size of ['compact', 'standard', 'extended'] as const) {
     const dim = GRID_SIZE_DIMENSIONS[size];
@@ -146,6 +148,8 @@ test('All 5 presets scale cleanly across 12x12, 16x16, and 20x20 grid dimensions
       const scaled = createGridFromPreset(preset, size);
       assert.equal(scaled.rows, dim.rows);
       assert.equal(scaled.cols, dim.cols);
+      assert.equal(scaled.obstacles[scaled.start.row][scaled.start.col], false);
+      assert.equal(scaled.obstacles[scaled.goal.row][scaled.goal.col], false);
       const sim = runFullSimulation(scaled, {
         efficiencyWeight: preset.recommendedEfficiency,
         minClearanceTarget: preset.recommendedClearance,

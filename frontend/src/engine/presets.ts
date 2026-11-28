@@ -16,7 +16,9 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
   {
     id: 'tight-bottleneck',
     code: 'SEC-01',
-    name: 'Tight Bottleneck',
+    name: 'Ember Foundry',
+    theme: 'forge',
+    challenge: 'Short cut vs clearance',
     summary:
       'Direct 1-cell central breach yields minimal step distance between heavy bulkhead walls; southern perimeter avenue preserves clean 2–3 cell obstacle clearance.',
     recommendedEfficiency: 45,
@@ -47,7 +49,9 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
   {
     id: 'obstacle-minefield',
     code: 'SEC-02',
-    name: 'Obstacle Minefield',
+    name: 'Copper Dunes',
+    theme: 'dunes',
+    challenge: 'Sparse hazards and route choice',
     summary:
       'Dense staggered pylon clusters create narrow 1-cell interior shortcuts alongside wide flanking bypass channels. Ideal for testing strategy revision.',
     recommendedEfficiency: 50,
@@ -71,30 +75,28 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
   {
     id: 'narrow-corridor',
     code: 'SEC-03',
-    name: 'Narrow Corridor',
+    name: 'Tidal Docks',
+    theme: 'harbor',
+    challenge: 'Crossing choices',
     summary:
-      'Constrained industrial tunnel network with a razor-tight central service duct and wider outer maintenance conduits.',
+      'Open dock apron with separated cargo stacks. Route around the stacks through the center or along the shoreline.',
     recommendedEfficiency: 55,
     recommendedClearance: 2,
     start: { row: 2, col: 1 },
     goal: { row: 13, col: 14 },
     obstacles: [
-      // Upper corridor wall
-      [4, 0], [4, 1], [4, 2], [4, 3], [4, 4], [4, 5], [4, 6], [4, 7], [4, 8], [4, 9], [4, 10],
-      [5, 3], [5, 4], [5, 5], [5, 6], [5, 7], [5, 8], [5, 9], [5, 10],
-      // Central duct gap at col 11, rows 4..5 vs wider passage at cols 13..15
-      [4, 12], [5, 12],
-      // Lower corridor wall
-      [9, 5], [9, 6], [9, 7], [9, 8], [9, 9], [9, 10], [9, 11], [9, 12], [9, 13], [9, 14], [9, 15],
-      [10, 5], [10, 6], [10, 7], [10, 8], [10, 9], [10, 10], [10, 11], [10, 12],
-      // Narrow western shortcut at col 4, rows 9..10 vs wide western lane cols 0..2
-      [9, 3], [10, 3],
+      [4,3],[4,4],[5,3],[5,4],
+      [6,7],[6,8],[7,7],[7,8],
+      [10,10],[10,11],[11,10],[11,11],
+      [3,11],[4,11],[11,4],[12,4],
     ],
   },
   {
     id: 'open-terrain',
     code: 'SEC-04',
-    name: 'Open Terrain',
+    name: 'Glass Garden',
+    theme: 'garden',
+    challenge: 'Open field baseline',
     summary:
       'Wide staging floor with sparse structural support columns. Benchmarks baseline parity where direct routing already carries generous clearance.',
     recommendedEfficiency: 50,
@@ -112,7 +114,9 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
   {
     id: 'no-solution-trap',
     code: 'SEC-05',
-    name: 'No-Solution Trap',
+    name: 'Quarantine Divide',
+    theme: 'quarantine',
+    challenge: 'No route verification case',
     summary:
       'Sealed containment partition completely isolates origin from destination. Verifies deterministic rejection without fabricating an invalid route.',
     recommendedEfficiency: 50,
@@ -127,6 +131,62 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
       [4, 4], [5, 4], [10, 4], [11, 4],
       [4, 11], [5, 11], [10, 11], [11, 11],
     ],
+  },
+  {
+    id: 'frost-commons', code: 'SEC-06', name: 'Frost Commons', theme: 'frost',
+    challenge: 'Clearance around scattered ice',
+    summary: 'An open research floor with isolated ice formations. The direct route is short; wider arcs increase clearance.',
+    recommendedEfficiency: 55, recommendedClearance: 1,
+    start: { row: 13, col: 2 }, goal: { row: 2, col: 13 },
+    obstacles: [[10,4],[10,5],[9,5],[7,7],[7,8],[6,8],[4,10],[4,11],[12,10],[3,5]],
+  },
+  {
+    id: 'neon-switchyard', code: 'SEC-07', name: 'Neon Switchyard', theme: 'circuit',
+    challenge: 'Multiple viable passages',
+    summary: 'A cybernetic logistics yard with compact machine islands and several competing routes across open lanes.',
+    recommendedEfficiency: 60, recommendedClearance: 1,
+    start: { row: 8, col: 1 }, goal: { row: 8, col: 14 },
+    obstacles: [[4,5],[4,6],[5,5],[5,6],[10,5],[10,6],[11,5],[11,6],[6,9],[7,9],[9,9],[10,9],[2,12],[13,12]],
+  },
+  {
+    id: 'redrock-basin', code: 'SEC-08', name: 'Redrock Basin', theme: 'canyon',
+    challenge: 'Distance against exposure',
+    summary: 'Scattered rock shelves in a broad basin leave short exposed crossings and longer unobstructed sweeps.',
+    recommendedEfficiency: 40, recommendedClearance: 2,
+    start: { row: 12, col: 2 }, goal: { row: 3, col: 13 },
+    obstacles: [[9,4],[9,5],[8,4],[5,6],[5,7],[6,6],[10,9],[10,10],[4,10],[3,10],[12,12]],
+  },
+  {
+    id: 'orchard-run', code: 'SEC-09', name: 'Verdant Orchard', theme: 'orchard',
+    challenge: 'Tree clusters and open diagonals',
+    summary: 'Loose planting clusters leave room to compare a direct weave with a clean perimeter route.',
+    recommendedEfficiency: 50, recommendedClearance: 2,
+    start: { row: 2, col: 2 }, goal: { row: 13, col: 13 },
+    obstacles: [[4,4],[4,5],[5,4],[7,7],[7,8],[8,7],[10,10],[10,11],[11,10],[3,11],[12,4]],
+  },
+  {
+    id: 'lunar-relay', code: 'SEC-10', name: 'Lunar Relay', theme: 'lunar',
+    challenge: 'Crater avoidance',
+    summary: 'A sparse lunar test pad with separated crater rims and a central comms mast. Several routes reach the relay.',
+    recommendedEfficiency: 60, recommendedClearance: 1,
+    start: { row: 13, col: 1 }, goal: { row: 2, col: 14 },
+    obstacles: [[11,4],[11,5],[10,4],[7,7],[7,8],[8,7],[4,10],[4,11],[5,10],[2,5],[12,11]],
+  },
+  {
+    id: 'civic-plaza', code: 'SEC-11', name: 'Aurelian Plaza', theme: 'plaza',
+    challenge: 'Monuments with wide bypasses',
+    summary: 'A spacious stone plaza with a fountain and small monuments. No forced maze; routes trade turns for distance.',
+    recommendedEfficiency: 55, recommendedClearance: 1,
+    start: { row: 8, col: 1 }, goal: { row: 8, col: 14 },
+    obstacles: [[7,7],[7,8],[8,7],[8,8],[4,4],[4,5],[11,4],[11,5],[4,11],[11,11]],
+  },
+  {
+    id: 'delta-marsh', code: 'SEC-12', name: 'Delta Marsh', theme: 'wetland',
+    challenge: 'Island gaps and clearance',
+    summary: 'Small reed islands and service platforms break up a mostly open wetland survey area.',
+    recommendedEfficiency: 45, recommendedClearance: 2,
+    start: { row: 12, col: 1 }, goal: { row: 3, col: 14 },
+    obstacles: [[10,4],[9,4],[10,5],[7,6],[7,7],[6,7],[5,10],[5,11],[4,11],[12,10],[2,6]],
   },
 ];
 
