@@ -1,0 +1,208 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-bg-main: #101316;
+  --color-bg-surface: #171C20;
+  --color-bg-elevated: #1D2429;
+  --color-bg-recessed: #0B0E10;
+  --color-grid-line: #343D42;
+  --color-border-subtle: #252D32;
+  --color-border-strong: #39444B;
+
+  --color-text-primary: #E5E8E8;
+  --color-text-secondary: #929DA1;
+  --color-text-muted: #657176;
+
+  --color-agent-efficiency: #D69A43;
+  --color-agent-safety: #53A99A;
+  --color-agent-judge: #D9DDE0;
+  --color-agent-baseline: #8B98A5;
+
+  --color-status-success: #65A982;
+  --color-status-error: #D46D64;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #101316;
+    color: #E5E8E8;
+    font-family: var(--font-sans);
+    letter-spacing: 0.005em;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Industrial diagonal hatch pattern inspired by tactical instrumentation */
+.tactical-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(146, 157, 161, 0.16) 0px,
+    rgba(146, 157, 161, 0.16) 1px,
+    transparent 1px,
+    transparent 6px
+  );
+}
+
+.tactical-hatch-subtle {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(146, 157, 161, 0.08) 0px,
+    rgba(146, 157, 161, 0.08) 1px,
+    transparent 1px,
+    transparent 7px
+  );
+}
+
+.tactical-hatch-hazard {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(212, 109, 100, 0.24) 0px,
+    rgba(212, 109, 100, 0.24) 1px,
+    transparent 1px,
+    transparent 6px
+  );
+}
+
+/* Mechanical custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0B0E10;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2C353B;
+  border-radius: 1px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3E4A52;
+}
+
+/* Tactile range slider styling */
+input[type="range"].tactical-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].tactical-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  background: #0B0E10;
+  border: 1px solid #343D42;
+}
+
+input[type="range"].tactical-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 16px;
+  background: #E5E8E8;
+  border: 1px solid #0B0E10;
+  margin-top: -6px;
+  border-radius: 1px;
+}
+
+input[type="range"].tactical-slider:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid #D69A43;
+  outline-offset: 1px;
+}
+
+/* Restrained Industrial Mechanical Motion — strictly respects prefers-reduced-motion */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes arenaObstacleSnap {
+    0% {
+      opacity: 0.4;
+      transform: scale(0.84);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes arenaGoalLock {
+    0% {
+      opacity: 0.9;
+      transform: scale(0.82);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(1.42);
+    }
+  }
+
+  @keyframes arenaSensorRotate {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes arenaReticleLock {
+    0% {
+      opacity: 0.55;
+      transform: scale(1.16);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  .arena-obstacle-snap {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: arenaObstacleSnap 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .arena-goal-lock {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: arenaGoalLock 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .arena-reticle-lock {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: arenaReticleLock 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .arena-sensor-sweep {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: arenaSensorRotate 14s linear infinite;
+  }
+}

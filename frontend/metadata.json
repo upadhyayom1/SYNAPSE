@@ -1,0 +1,6 @@
+{
+  "name": "RoboDebate",
+  "description": "Tactical robotic path-planning simulation where independent AI agents propose, verify, and debate navigation strategies before an evidence-based Judge verdict.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

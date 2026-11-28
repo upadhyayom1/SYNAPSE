@@ -1,0 +1,809 @@
+import { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  BookmarkCheck,
+  Check,
+  Compass,
+  Edit3,
+  FileText,
+  Home,
+  MessageSquare,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Save,
+  X,
+} from 'lucide-react';
+import type {
+  MissionStage,
+  RouteFocus,
+  ScenarioPreset,
+  SimulationResult,
+} from '../../types/simulation';
+import { formatCoord } from '../../engine/pathfinding';
+import { estimateDebateRounds } from '../../data/mockArchive';
+import { AgentGlyph } from '../AgentGlyph';
+import {
+  formatHeadingCardinal,
+  interpolateRobotPose,
+  RobotPreviewIcon,
+} from '../TacticalRobots';
+
+interface JudgeDebriefPanelProps {
+  stage: Extract<MissionStage, 'verdict' | 'replay'>;
+  activePreset: ScenarioPreset;
+  simulation: SimulationResult;
+  clearanceMap: number[][];
+  routeFocus: RouteFocus;
+  onChangeRouteFocus: (focus: RouteFocus) => void;
+  playbackProgress: number;
+  isPlayingPlayback: boolean;
+  onTogglePlayback: () => void;
+  onReplaySimulation: () => void;
+  onLaunchSmoothReplay: () => void;
+  onRunAnotherMission: () => void;
+  onModifyScenario: () => void;
+  onViewCompleteDebate: () => void;
+  onReturnToOverview: () => void;
+  onSaveMissionReport: () => void;
+  isReportSaved: boolean;
+}
+
+function formatSigned(val: number | null, suffix = ''): string {
+  if (val === null) return '—';
+  if (val === 0) return `0${suffix}`;
+  return `${val > 0 ? '+' : ''}${val}${suffix}`;
+}
+
+export function JudgeDebriefPanel({
+  stage,
+  activePreset,
+  simulation,
+  clearanceMap,
+  routeFocus,
+  onChangeRouteFocus,
+  playbackProgress,
+  isPlayingPlayback,
+  onTogglePlayback,
+  onReplaySimulation,
+  onLaunchSmoothReplay,
+  onRunAnotherMission,
+  onModifyScenario,
+  onViewCompleteDebate,
+  onReturnToOverview,
+  onSaveMissionReport,
+  isReportSaved,
+}: JudgeDebriefPanelProps) {
+  const [debriefExpanded, setDebriefExpanded] = useState(stage === 'replay');
+
+  const { verdict, comparison, selectedProposal, baselineProposal, priorities } = simulation;
+  const safetyWeight = 100 - priorities.efficiencyWeight;
+  const roundsExecuted = estimateDebateRounds(simulation);
+
+  const sortedScores = useMemo(
+    () => [...verdict.scores].sort((a, b) => b.compositeScore - a.compositeScore),
+    [verdict.scores]
+  );
+
+  const decisionMargin = useMemo(() => {
+    if (!verdict.feasible || sortedScores.length === 0) return null;
+    if (sortedScores.length === 1) return 100;
+    return Number((sortedScores[0].compositeScore - sortedScores[1].compositeScore).toFixed(1));
+  }, [verdict.feasible, sortedScores]);
+
+  const confidenceLabel = useMemo(() => {
+    if (!verdict.feasible) return 'HALTED · INFEASIBLE';
+    if (decisionMargin === null) return 'VERIFIED';
+    if (decisionMargin >= 10) return `HIGH CONFIDENCE (+${decisionMargin} PTS)`;
+    if (decisionMargin >= 3) return `MODERATE MARGIN (+${decisionMargin} PTS)`;
+    return `CONVERGED / CLOSE (+${decisionMargin} PTS)`;
+  }, [verdict.feasible, decisionMargin]);
+
+  // Compute deterministic decision latencies matching archive telemetry
+  const multiAgentLatencyMs = useMemo(() => {
+    const pathfindingSum =
+      (simulation.efficiencyInitial.metrics?.computeMs ?? 0.4) +
+      (simulation.safetyInitial.metrics?.computeMs ?? 0.6) +
+      (simulation.revisedProposal?.metrics?.computeMs ?? 0);
+    return Math.round(
+      320 + roundsExecuted * 410 + (simulation.revisedProposal ? 185 : 0) + pathfindingSum * 12
+    );
+  }, [simulation, roundsExecuted]);
+
+  const baselineLatencyMs = useMemo(
+    () => Math.round(115 + (baselineProposal.metrics?.computeMs ?? 0.35) * 14),
+    [baselineProposal]
+  );
+
+  const replayPose = useMemo(() => {
+    const path = selectedProposal?.path ?? null;
+    if (!path || path.length === 0) return null;
+    const pose = interpolateRobotPose(path, playbackProgress);
+    if (!pose) return null;
+    const clr = clearanceMap[pose.currentCoord.row]?.[pose.currentCoord.col] ?? 0;
+    return {
+      ...pose,
+      total: path.length - 1,
+      heading: formatHeadingCardinal(pose.angle),
+      clr,
+    };
+  }, [selectedProposal, playbackProgress, clearanceMap]);
+
+  const rejectedProposal = useMemo(() => {
+    if (!verdict.feasible || !selectedProposal) return null;
+    return selectedProposal.agent === 'efficiency'
+      ? simulation.safetyInitial
+      : simulation.efficiencyInitial;
+  }, [verdict.feasible, selectedProposal, simulation]);
+
+  const verdictBannerTitle = !verdict.feasible
+    ? 'NO FEASIBLE PROPOSAL FOUND'
+    : verdict.selectedAgent === 'efficiency'
+    ? 'EFFICIENCY AGENT SELECTED'
+    : 'SAFETY AGENT SELECTED';
+
+  const verdictAccent = !verdict.feasible
+    ? '#D46D64'
+    : verdict.selectedAgent === 'efficiency'
+    ? '#D69A43'
+    : '#53A99A';
+
+  const criteriaChecklist = [
+    { label: 'Path Validity', status: verdict.deterministicCheckPassed ? 'PASS' : 'FAIL', ok: verdict.deterministicCheckPassed },
+    { label: 'Distance', status: selectedProposal?.metrics ? `${selectedProposal.metrics.distance} stp` : 'N/A', ok: verdict.feasible },
+    { label: 'Min Clearance', status: selectedProposal?.metrics ? `${selectedProposal.metrics.minClearance}c` : 'N/A', ok: verdict.feasible },
+    { label: 'Weighted Cost', status: selectedProposal?.metrics ? selectedProposal.metrics.weightedCost.toFixed(1) : 'N/A', ok: verdict.feasible },
+    { label: 'Expanded Nodes', status: selectedProposal ? `${selectedProposal.expandedOrder.length}` : '0', ok: true },
+    { label: 'Compute Eff.', status: selectedProposal?.metrics ? `${selectedProposal.metrics.computeMs.toFixed(2)}ms` : 'N/A', ok: true },
+    { label: 'User Priorities', status: `${priorities.efficiencyWeight}/${safetyWeight}`, ok: true },
+    { label: 'Verification Log', status: verdict.deterministicCheckPassed ? 'LOCKED' : 'BLOCKED', ok: verdict.deterministicCheckPassed },
+  ];
+
+  // Horizontal benchmark bar metrics
+  const selM = selectedProposal?.metrics;
+  const baseM = baselineProposal.metrics;
+  const benchmarkBars =
+    selM && baseM
+      ? [
+          {
+            label: 'Path Distance (lower faster)',
+            maVal: selM.distance,
+            baseVal: baseM.distance,
+            maLabel: `${selM.distance} stp`,
+            baseLabel: `${baseM.distance} stp`,
+            maxVal: Math.max(selM.distance, baseM.distance, 1),
+          },
+          {
+            label: 'Weighted Hazard Cost (lower safer)',
+            maVal: selM.weightedCost,
+            baseVal: baseM.weightedCost,
+            maLabel: selM.weightedCost.toFixed(1),
+            baseLabel: baseM.weightedCost.toFixed(1),
+            maxVal: Math.max(selM.weightedCost, baseM.weightedCost, 1),
+          },
+          {
+            label: 'Mean Clearance (higher safer)',
+            maVal: selM.meanClearance,
+            baseVal: baseM.meanClearance,
+            maLabel: `${selM.meanClearance.toFixed(2)}c`,
+            baseLabel: `${baseM.meanClearance.toFixed(2)}c`,
+            maxVal: Math.max(selM.meanClearance, baseM.meanClearance, 4),
+          },
+        ]
+      : [];
+
+  return (
+    <div
+      className="space-y-3"
+      data-testid={stage === 'verdict' ? 'stage-verdict-panel' : 'stage-replay-panel'}
+    >
+      {/* Smooth Interpolated Replay Live Telemetry (Stage 05 top priority) */}
+      {stage === 'replay' && (
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.18 }}
+          className="bg-[#101316] border border-[#343D42] p-3 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#1E252A]">
+            <div className="flex items-center gap-2 min-w-0">
+              {verdict.selectedAgent && (
+                <RobotPreviewIcon role={verdict.selectedAgent} size={20} />
+              )}
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#929DA1]">
+                  SMOOTH INTERPOLATED REPLAY
+                </div>
+                <div className="text-[12px] font-semibold text-[#E5E8E8] truncate">
+                  {verdict.selectedLabel}
+                </div>
+              </div>
+            </div>
+
+            {replayPose?.arrived ? (
+              <span className="px-2 py-0.5 bg-[#65A982]/15 border border-[#65A982]/60 text-[10px] font-mono text-[#65A982] shrink-0">
+                GOAL ARRIVED
+              </span>
+            ) : (
+              <span className="text-[10px] font-mono text-[#D69A43] shrink-0">
+                {isPlayingPlayback ? 'IN TRANSIT' : 'STANDBY'}
+              </span>
+            )}
+          </div>
+
+          {replayPose ? (
+            <>
+              <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px] tabular-nums">
+                <div className="bg-[#0B0E10] border border-[#1E252A] p-2">
+                  <span className="text-[9px] text-[#657176] block uppercase">CELL POS</span>
+                  <span className="text-[#E5E8E8] font-semibold">
+                    {formatCoord(replayPose.currentCoord)}
+                  </span>
+                </div>
+                <div className="bg-[#0B0E10] border border-[#1E252A] p-2">
+                  <span className="text-[9px] text-[#657176] block uppercase">HEADING</span>
+                  <span className="text-[#E5E8E8] text-[10px] flex items-center gap-1">
+                    <Compass className="w-3 h-3 text-[#D69A43] shrink-0" aria-hidden="true" />
+                    <span className="truncate">{replayPose.heading.split(' ')[0]}</span>
+                  </span>
+                </div>
+                <div className="bg-[#0B0E10] border border-[#1E252A] p-2">
+                  <span className="text-[9px] text-[#657176] block uppercase">CLEARANCE</span>
+                  <span
+                    className={
+                      replayPose.clr <= 1 ? 'text-[#D69A43]' : 'text-[#65A982]'
+                    }
+                  >
+                    {replayPose.clr} cell{replayPose.clr === 1 ? '' : 's'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[9px] font-mono text-[#657176] tabular-nums">
+                  <span>
+                    STEP {String(replayPose.stepIndex).padStart(2, '0')} /{' '}
+                    {String(replayPose.total).padStart(2, '0')}
+                  </span>
+                  <span>
+                    {Math.round(
+                      (Math.min(playbackProgress, replayPose.total) /
+                        Math.max(1, replayPose.total)) *
+                        100
+                    )}
+                    % COMPLETE
+                  </span>
+                </div>
+                <div className="h-1 bg-[#0B0E10] border border-[#1E252A] overflow-hidden">
+                  <div
+                    className="h-full"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        (playbackProgress / Math.max(1, replayPose.total)) * 100
+                      )}%`,
+                      backgroundColor: replayPose.arrived ? '#65A982' : verdictAccent,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onTogglePlayback}
+                  className="flex-1 h-8 bg-[#D69A43] hover:bg-[#E0A753] text-[#0B0E10] text-[11px] font-semibold font-mono uppercase rounded-[2px] flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {isPlayingPlayback ? (
+                    <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                  )}
+                  <span>
+                    {isPlayingPlayback
+                      ? 'Pause Traversal'
+                      : replayPose.arrived
+                      ? 'Replay Traversal'
+                      : 'Play Traversal'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onReplaySimulation}
+                  className="h-8 px-2.5 bg-[#171C20] hover:bg-[#1D2429] border border-[#343D42] text-[11px] font-mono text-[#E5E8E8] rounded-[2px] flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Full Sequence</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="p-2.5 bg-[#0B0E10] border border-[#D46D64]/40 text-[11px] text-[#929DA1]">
+              Traversal disabled — deterministic verification confirmed no continuous path connects Start to Goal.
+            </div>
+          )}
+        </motion.div>
+      )}
+
+      {/* Neutral Judge Agent Authority Banner (Distinct #D9DDE0 Judge Identity) */}
+      <section
+        aria-label="Judge Agent verdict"
+        className="bg-[#101316] border border-[#39444B] overflow-hidden"
+      >
+        <div className="px-3 py-2 bg-[#1B2227] border-b border-[#343D42] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <AgentGlyph role="judge" size={16} className="shrink-0" />
+            <div className="min-w-0">
+              <div className="text-[11px] font-mono font-semibold tracking-[0.08em] text-[#D9DDE0]">
+                JUDGE AGENT · RUBRIC ARBITER
+              </div>
+            </div>
+          </div>
+          <span className="text-[9px] font-mono uppercase tracking-[0.06em] text-[#929DA1] shrink-0">
+            {verdict.feasible ? 'EVALUATION COMPLETE' : 'DETERMINISTIC HALT'}
+          </span>
+        </div>
+
+        {/* Restrained Prominent Verdict Banner */}
+        <div
+          className="px-3.5 py-3 bg-[#14191D] border-b border-[#252D32] space-y-1.5"
+          style={{ borderLeftWidth: '3px', borderLeftColor: verdictAccent }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="font-display text-[14px] font-bold tracking-[0.04em]"
+              style={{ color: verdictAccent }}
+            >
+              {verdictBannerTitle}
+            </span>
+            <span className="text-[9px] font-mono text-[#D9DDE0] bg-[#0B0E10] border border-[#343D42] px-1.5 py-0.5 tabular-nums shrink-0">
+              {confidenceLabel}
+            </span>
+          </div>
+          <p className="text-[12px] text-[#E5E8E8] font-medium leading-snug">
+            {verdict.rationaleHeadline}
+          </p>
+          <p className="text-[11px] text-[#929DA1] leading-relaxed">
+            {verdict.rationaleBody}
+          </p>
+        </div>
+
+        {/* Criteria Evaluated Checklist */}
+        <div className="p-3 space-y-2">
+          <div className="text-[9px] font-mono uppercase tracking-[0.12em] text-[#657176]">
+            CRITERIA EVALUATED BY JUDGE
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 text-[10px] font-mono">
+            {criteriaChecklist.map((c) => (
+              <div
+                key={c.label}
+                className="px-2 py-1 bg-[#0B0E10] border border-[#1E252A] flex items-center justify-between gap-1"
+              >
+                <span className="text-[#929DA1] truncate">{c.label}</span>
+                <span
+                  className={`font-semibold shrink-0 tabular-nums ${
+                    c.ok ? 'text-[#E5E8E8]' : 'text-[#D46D64]'
+                  }`}
+                >
+                  {c.status}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Priority-Weighted Rubric Scores */}
+          {sortedScores.length > 0 && (
+            <div className="pt-1 space-y-1.5">
+              <div className="flex items-center justify-between text-[9px] font-mono uppercase text-[#657176]">
+                <span>WEIGHTED RUBRIC SCORES</span>
+                <span>CLICK TO FOCUS ROUTE</span>
+              </div>
+              {sortedScores.map((sc) => {
+                const isWinner = sc.proposalId === verdict.selectedProposalId;
+                const focused = routeFocus === sc.agent;
+                return (
+                  <button
+                    key={sc.proposalId}
+                    type="button"
+                    onClick={() => onChangeRouteFocus(focused ? 'all' : sc.agent)}
+                    className={`w-full text-left p-2 border transition-colors cursor-pointer ${
+                      isWinner
+                        ? 'bg-[#1D2429] border-[#4A5860]'
+                        : 'bg-[#0B0E10] border-[#1E252A] hover:border-[#343D42]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                      <span className="font-medium text-[#E5E8E8] flex items-center gap-1.5 truncate">
+                        <AgentGlyph role={sc.agent} size={12} />
+                        <span className="truncate">{sc.label}</span>
+                        {isWinner && (
+                          <span className="text-[9px] font-mono text-[#65A982] uppercase">
+                            [SELECTED]
+                          </span>
+                        )}
+                      </span>
+                      <span className="font-mono font-semibold text-[#E5E8E8] tabular-nums shrink-0">
+                        {sc.compositeScore.toFixed(1)}
+                      </span>
+                    </div>
+                    <div className="h-1 bg-[#101316] overflow-hidden mb-1">
+                      <div
+                        className="h-full"
+                        style={{
+                          width: `${Math.min(100, sc.compositeScore)}%`,
+                          backgroundColor:
+                            sc.agent === 'efficiency' ? '#D69A43' : '#53A99A',
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[9px] font-mono text-[#929DA1] tabular-nums">
+                      <span>EFF {sc.efficiencyScore.toFixed(1)}</span>
+                      <span>SAF {sc.safetyScore.toFixed(1)}</span>
+                      <span>CLR PEN -{sc.clearancePenalty.toFixed(1)}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Multi-Agent vs Single-Agent Baseline Benchmark Comparison */}
+      <section
+        aria-label="Baseline benchmark comparison"
+        className="bg-[#101316] border border-[#252D32] overflow-hidden"
+      >
+        <div className="px-3 py-2 bg-[#14191D] border-b border-[#252D32] flex items-center justify-between gap-2">
+          <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#E5E8E8]">
+            Multi-Agent vs Single-Agent Baseline
+          </span>
+          <span
+            className={`text-[9px] font-mono uppercase font-semibold ${
+              comparison.outcome === 'debate_improved'
+                ? 'text-[#65A982]'
+                : comparison.outcome === 'infeasible'
+                ? 'text-[#D46D64]'
+                : 'text-[#929DA1]'
+            }`}
+          >
+            {comparison.outcome === 'debate_improved'
+              ? 'IMPROVED'
+              : comparison.outcome === 'baseline_parity'
+              ? 'PARITY'
+              : comparison.outcome === 'infeasible'
+              ? 'INFEASIBLE'
+              : 'TRADEOFF'}
+          </span>
+        </div>
+
+        <div className="p-3 space-y-3">
+          <div>
+            <div className="text-[12px] font-medium text-[#E5E8E8]">
+              {comparison.summaryHeadline}
+            </div>
+            <p className="text-[11px] text-[#929DA1] leading-relaxed mt-0.5">
+              {comparison.summaryDetail}
+            </p>
+          </div>
+
+          {/* Horizontal Comparison Bars */}
+          {benchmarkBars.length > 0 && (
+            <div className="space-y-2">
+              {benchmarkBars.map((bar) => (
+                <div key={bar.label} className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span className="text-[#929DA1]">{bar.label}</span>
+                    <span className="text-[#657176] tabular-nums">
+                      MA {bar.maLabel} · BASE {bar.baseLabel}
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="w-8 text-[9px] font-mono text-[#E5E8E8]">MA</span>
+                      <div className="flex-1 h-1.5 bg-[#0B0E10] border border-[#1E252A]">
+                        <div
+                          className="h-full"
+                          style={{
+                            width: `${Math.max(4, (bar.maVal / bar.maxVal) * 100)}%`,
+                            backgroundColor: verdictAccent,
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="w-8 text-[9px] font-mono text-[#8B98A5]">BASE</span>
+                      <div className="flex-1 h-1.5 bg-[#0B0E10] border border-[#1E252A]">
+                        <div
+                          className="h-full bg-[#8B98A5]"
+                          style={{
+                            width: `${Math.max(4, (bar.baseVal / bar.maxVal) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Structured Benchmark Table */}
+          <div className="overflow-x-auto border border-[#1E252A] bg-[#0B0E10]">
+            <table className="w-full text-left border-collapse text-[10px] font-mono tabular-nums">
+              <thead>
+                <tr className="border-b border-[#1E252A] text-[#657176] uppercase">
+                  <th className="py-1.5 px-2 font-medium">Metric</th>
+                  <th className="py-1.5 px-2 font-medium text-[#E5E8E8]">Multi-Agent</th>
+                  <th className="py-1.5 px-2 font-medium text-[#8B98A5]">Baseline</th>
+                  <th className="py-1.5 px-2 font-medium text-right">Delta</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#171C20]">
+                {[
+                  {
+                    label: 'Distance',
+                    ma: selM ? `${selM.distance} stp` : '—',
+                    base: baseM ? `${baseM.distance} stp` : '—',
+                    delta: formatSigned(comparison.distanceDelta, ' stp'),
+                    tone:
+                      comparison.distanceDelta !== null && comparison.distanceDelta < 0
+                        ? 'text-[#65A982]'
+                        : comparison.distanceDelta !== null && comparison.distanceDelta > 0
+                        ? 'text-[#D69A43]'
+                        : 'text-[#929DA1]',
+                  },
+                  {
+                    label: 'Min Clearance',
+                    ma: selM ? `${selM.minClearance}c` : '—',
+                    base: baseM ? `${baseM.minClearance}c` : '—',
+                    delta: formatSigned(comparison.minClearanceDelta, 'c'),
+                    tone:
+                      comparison.minClearanceDelta !== null && comparison.minClearanceDelta > 0
+                        ? 'text-[#65A982]'
+                        : comparison.minClearanceDelta !== null && comparison.minClearanceDelta < 0
+                        ? 'text-[#D46D64]'
+                        : 'text-[#929DA1]',
+                  },
+                  {
+                    label: 'Weighted Cost',
+                    ma: selM ? selM.weightedCost.toFixed(1) : '—',
+                    base: baseM ? baseM.weightedCost.toFixed(1) : '—',
+                    delta: formatSigned(comparison.weightedCostDelta),
+                    tone:
+                      comparison.weightedCostDelta !== null && comparison.weightedCostDelta < 0
+                        ? 'text-[#65A982]'
+                        : comparison.weightedCostDelta !== null && comparison.weightedCostDelta > 0
+                        ? 'text-[#D69A43]'
+                        : 'text-[#929DA1]',
+                  },
+                  {
+                    label: 'Validity',
+                    ma: verdict.feasible ? 'VALID' : 'NO PATH',
+                    base: baselineProposal.verification.valid ? 'VALID' : 'NO PATH',
+                    delta: verdict.feasible === baselineProposal.verification.valid ? 'MATCH' : 'DIFF',
+                    tone: verdict.feasible ? 'text-[#65A982]' : 'text-[#D46D64]',
+                  },
+                  {
+                    label: 'Expanded Nodes',
+                    ma: String(
+                      simulation.efficiencyInitial.expandedOrder.length +
+                        simulation.safetyInitial.expandedOrder.length
+                    ),
+                    base: String(baselineProposal.expandedOrder.length),
+                    delta: `+${
+                      simulation.efficiencyInitial.expandedOrder.length +
+                      simulation.safetyInitial.expandedOrder.length -
+                      baselineProposal.expandedOrder.length
+                    }`,
+                    tone: 'text-[#929DA1]',
+                  },
+                  {
+                    label: 'Decision Latency',
+                    ma: `${multiAgentLatencyMs} ms`,
+                    base: `${baselineLatencyMs} ms`,
+                    delta: `+${multiAgentLatencyMs - baselineLatencyMs} ms`,
+                    tone: 'text-[#D69A43]',
+                  },
+                ].map((r) => (
+                  <tr key={r.label}>
+                    <td className="py-1.5 px-2 font-sans text-[#929DA1]">{r.label}</td>
+                    <td className="py-1.5 px-2 text-[#E5E8E8]">{r.ma}</td>
+                    <td className="py-1.5 px-2 text-[#8B98A5]">{r.base}</td>
+                    <td className={`py-1.5 px-2 text-right ${r.tone}`}>{r.delta}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* Primary Stage 04 -> Stage 05 Transition CTA */}
+      {stage === 'verdict' && verdict.feasible && (
+        <button
+          type="button"
+          onClick={onLaunchSmoothReplay}
+          className="w-full h-9 bg-[#D69A43] hover:bg-[#E0A753] text-[#0B0E10] text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+        >
+          <span>Launch Smooth Route Replay</span>
+          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      )}
+
+      {/* Complete Mission Debrief Dossier */}
+      <section
+        aria-label="Mission debrief report"
+        className="bg-[#101316] border border-[#252D32] overflow-hidden"
+      >
+        <button
+          type="button"
+          aria-expanded={debriefExpanded}
+          onClick={() => setDebriefExpanded((v) => !v)}
+          className="w-full px-3 py-2.5 bg-[#14191D] hover:bg-[#1A2126] flex items-center justify-between gap-2 text-left cursor-pointer"
+        >
+          <span className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.1em] text-[#E5E8E8]">
+            <FileText className="w-3.5 h-3.5 text-[#D9DDE0]" aria-hidden="true" />
+            <span>Mission Debrief Dossier ({simulation.runId})</span>
+          </span>
+          <span className="text-[10px] font-mono text-[#929DA1]">
+            {debriefExpanded ? 'HIDE' : 'EXPAND'}
+          </span>
+        </button>
+
+        {debriefExpanded && (
+          <div className="p-3 border-t border-[#252D32] space-y-2.5 text-[11px]">
+            <div className="grid grid-cols-2 gap-2 font-mono text-[10px] bg-[#0B0E10] border border-[#1E252A] p-2 tabular-nums">
+              <div>
+                <span className="text-[#657176] block text-[9px]">SCENARIO</span>
+                <span className="text-[#E5E8E8]">{activePreset.name}</span>
+              </div>
+              <div>
+                <span className="text-[#657176] block text-[9px]">STATUS</span>
+                <span className={verdict.feasible ? 'text-[#65A982]' : 'text-[#D46D64]'}>
+                  {verdict.feasible ? 'COMPLETED · VERIFIED' : 'ABORTED · INFEASIBLE'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[#657176] block text-[9px]">CORRIDOR</span>
+                <span className="text-[#E5E8E8]">
+                  {formatCoord(simulation.gridSnapshot.start)} →{' '}
+                  {formatCoord(simulation.gridSnapshot.goal)}
+                </span>
+              </div>
+              <div>
+                <span className="text-[#657176] block text-[9px]">WEIGHTS / CLR</span>
+                <span className="text-[#E5E8E8]">
+                  {priorities.efficiencyWeight}/{safetyWeight}% · ≥{priorities.minClearanceTarget}c
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-[#929DA1] leading-snug">
+              <div>
+                <strong className="text-[#E5E8E8] font-medium">Selected Route: </strong>
+                {selectedProposal && selectedProposal.metrics
+                  ? `${selectedProposal.label} (${selectedProposal.metrics.distance} steps, min clr ${selectedProposal.metrics.minClearance}c, cost ${selectedProposal.metrics.weightedCost.toFixed(1)}).`
+                  : 'None — sector blocked.'}
+              </div>
+              <div>
+                <strong className="text-[#E5E8E8] font-medium">Rejected Route: </strong>
+                {rejectedProposal && rejectedProposal.metrics
+                  ? `${rejectedProposal.label} (${rejectedProposal.metrics.distance} steps, min clr ${rejectedProposal.metrics.minClearance}c, cost ${rejectedProposal.metrics.weightedCost.toFixed(1)}).`
+                  : 'All proposals rejected by deterministic connectivity gate.'}
+              </div>
+              <div>
+                <strong className="text-[#E5E8E8] font-medium">Debate Summary: </strong>
+                {roundsExecuted} round{roundsExecuted === 1 ? '' : 's'} executed across{' '}
+                {simulation.debateLog.length} tactical records;{' '}
+                {simulation.revisedProposal
+                  ? `revision issued by ${simulation.revisedProposal.agent} agent.`
+                  : 'proposals retained without redundant revision.'}
+              </div>
+              <div>
+                <strong className="text-[#E5E8E8] font-medium">Verification Audit: </strong>
+                {verdict.deterministicCheckPassed ? (
+                  <span className="text-[#65A982]">
+                    Passed orthogonal adjacency, grid bounds, start/goal anchor, and zero-collision checks.
+                  </span>
+                ) : (
+                  <span className="text-[#D46D64] inline-flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3 inline" aria-hidden="true" />
+                    Blocked by deterministic connectivity gate.
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* All 5 Final Tactical Actions */}
+      <div className="bg-[#101316] border border-[#252D32] p-3 space-y-2">
+        <div className="text-[9px] font-mono uppercase tracking-[0.12em] text-[#657176]">
+          POST-MISSION COMMAND ACTIONS
+        </div>
+
+        <button
+          type="button"
+          onClick={onSaveMissionReport}
+          className={`w-full h-8 border rounded-[2px] text-[11px] font-mono uppercase tracking-[0.06em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            isReportSaved
+              ? 'bg-[#0E1614] border-[#65A982] text-[#65A982]'
+              : 'bg-[#171C20] hover:bg-[#1D2429] border-[#39444B] hover:border-[#D69A43] text-[#E5E8E8]'
+          }`}
+        >
+          {isReportSaved ? (
+            <>
+              <BookmarkCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Mission Report Saved to Archive</span>
+            </>
+          ) : (
+            <>
+              <Save className="w-3.5 h-3.5 text-[#D69A43]" aria-hidden="true" />
+              <span>Save Mission Report</span>
+            </>
+          )}
+        </button>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={onRunAnotherMission}
+            className="h-8 px-2 bg-[#14191D] hover:bg-[#1D2429] border border-[#252D32] hover:border-[#39444B] text-[10px] font-mono text-[#E5E8E8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Plus className="w-3 h-3 text-[#D69A43]" aria-hidden="true" />
+            <span>Run Another Mission</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onModifyScenario}
+            className="h-8 px-2 bg-[#14191D] hover:bg-[#1D2429] border border-[#252D32] hover:border-[#39444B] text-[10px] font-mono text-[#E5E8E8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Edit3 className="w-3 h-3 text-[#53A99A]" aria-hidden="true" />
+            <span>Modify Scenario</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onViewCompleteDebate}
+            className="h-8 px-2 bg-[#14191D] hover:bg-[#1D2429] border border-[#252D32] hover:border-[#39444B] text-[10px] font-mono text-[#E5E8E8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <MessageSquare className="w-3 h-3 text-[#929DA1]" aria-hidden="true" />
+            <span>View Complete Debate</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onReturnToOverview}
+            className="h-8 px-2 bg-[#14191D] hover:bg-[#1D2429] border border-[#252D32] hover:border-[#39444B] text-[10px] font-mono text-[#E5E8E8] rounded-[2px] flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Home className="w-3 h-3 text-[#929DA1]" aria-hidden="true" />
+            <span>Return to Overview</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Deterministic Gate Badge */}
+      <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#0B0E10] border border-[#1E252A] text-[10px] font-mono">
+        <span className="text-[#657176]">DETERMINISTIC VERIFICATION GATE</span>
+        <span
+          className={`inline-flex items-center gap-1 ${
+            verdict.deterministicCheckPassed ? 'text-[#65A982]' : 'text-[#D46D64]'
+          }`}
+        >
+          {verdict.deterministicCheckPassed ? (
+            <Check className="w-3 h-3" aria-hidden="true" />
+          ) : (
+            <X className="w-3 h-3" aria-hidden="true" />
+          )}
+          <span>{verdict.deterministicCheckPassed ? 'PASS · 0 COLLISIONS' : 'BLOCKED'}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
