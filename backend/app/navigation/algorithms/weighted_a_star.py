@@ -1,0 +1,97 @@
+"""Weighted A* implementation.
+
+The algorithm is identical to standard A* but multiplies the heuristic by a
+configurable weight ``w`` (>=1).  When ``w == 1`` the algorithm reduces to optimal
+A*.  Larger weights trade optimality for speed – the path cost may be higher
+but fewer nodes are explored.
+"""
+
+import heapq
+import time
+from math import sqrt
+from typing import List, Tuple, Optional
+
+from .base import SearchAlgorithm, PathResult
+from ..grid import GridEnvironment, MovementMode
+
+
+def _heuristic(env: GridEnvironment, a: Tuple[int, int], b: Tuple[int, int]) -> float:
+    ar, ac = a
+    br, bc = b
+    dr = abs(ar - br)
+    dc = abs(ac - bc)
+    if env.movement == MovementMode.FOUR_DIRECTIONS:
+        return dr + dc
+    D = 1.0
+    D2 = sqrt(2)
+    return D * (dr + dc) + (D2 - 2 * D) * min(dr, dc)
+
+
+class WeightedAStar(SearchAlgorithm):
+    """Weighted A* search.
+
+    Parameters
+    ----------
+    weight: float, default 1.5
+        Multiplicative factor applied to the heuristic.  ``weight >= 1``.
+    """
+
+    name = "weighted_astar"
+
+    def __init__(self, weight: float = 1.5):
+        if weight < 1:
+            raise ValueError("weight must be >= 1")
+        self.weight = weight
+
+    def _edge_cost(self, env: GridEnvironment, src: Tuple[int, int], dst: Tuple[int, int]) -> float:
+        sr, sc = src
+        dr, dc = dst
+        if abs(sr - dr) + abs(sc - dc) == 2:  # diagonal
+            base = sqrt(2)
+        else:
+            base = 1.0
+        terrain = env.get_cell(dst).terrain_cost
+        return base * terrain
+
+    def search(self, env: GridEnvironment, start: Tuple[int, int], goal: Tuple[int, int]) -> PathResult:
+        start_time = time.time()
+        open_set: List[Tuple[float, Tuple[int, int]]] = []
+        heapq.heappush(open_set, (0.0, start))
+        g_score: dict[Tuple[int, int], float] = {start: 0.0}
+        f_score: dict[Tuple[int, int], float] = {start: self.weight * _heuristic(env, start, goal)}
+        came_from: dict[Tuple[int, int], Optional[Tuple[int, int]]] = {start: None}
+        closed: set[Tuple[int, int]] = set()
+        nodes_explored = 0
+
+        while open_set:
+            _, current = heapq.heappop(open_set)
+            if current in closed:
+                continue
+            closed.add(current)
+            nodes_explored += 1
+            if current == goal:
+                break
+            for nb in env.neighbors(current):
+                tentative_g = g_score[current] + self._edge_cost(env, current, nb)
+                if nb in closed and tentative_g >= g_score.get(nb, float('inf')):
+                    continue
+                if tentative_g < g_score.get(nb, float('inf')):
+                    came_from[nb] = current
+                    g_score[nb] = tentative_g
+                    f = tentative_g + self.weight * _heuristic(env, nb, goal)
+                    f_score[nb] = f
+                    heapq.heappush(open_set, (f, nb))
+        else:
+            elapsed = (time.time() - start_time) * 1000.0
+            return PathResult(path=None, cost=None, nodes_explored=nodes_explored, execution_time_ms=elapsed)
+
+        # reconstruct
+        path: List[Tuple[int, int]] = []
+        cur: Optional[Tuple[int, int]] = goal
+        while cur is not None:
+            path.append(cur)
+            cur = came_from[cur]
+        path.reverse()
+        total_cost = g_score[goal]
+        elapsed = (time.time() - start_time) * 1000.0
+        return PathResult(path=path, cost=total_cost, nodes_explored=nodes_explored, execution_time_ms=elapsed)
