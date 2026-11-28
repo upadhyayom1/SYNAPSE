@@ -29,7 +29,7 @@ def _heuristic(env: GridEnvironment, a: Tuple[int, int], b: Tuple[int, int], alp
     dr = abs(ar - br)
     dc = abs(ac - bc)
     if env.movement == MovementMode.FOUR_DIRECTIONS:
-        return alpha * (dr + dc)  # Manhattan * alpha
+        return alpha * (dr + dc)
     D = 1.0
     D2 = sqrt(2)
     return alpha * (D * (dr + dc) + (D2 - 2 * D) * min(dr, dc))
@@ -58,8 +58,7 @@ class MultiObjectiveAStar(SearchAlgorithm):
     def _edge_cost(self, env: GridEnvironment, src: Tuple[int, int], dst: Tuple[int, int]) -> float:
         sr, sc = src
         dr, dc = dst
-        # geometric distance
-        if abs(sr - dr) + abs(sc - dc) == 2:  # diagonal move
+        if abs(sr - dr) + abs(sc - dc) == 2:
             base = sqrt(2)
         else:
             base = 1.0
@@ -101,7 +100,6 @@ class MultiObjectiveAStar(SearchAlgorithm):
             elapsed = (time.time() - start_time) * 1000.0
             return PathResult(path=None, cost=None, nodes_explored=nodes_explored, execution_time_ms=elapsed)
 
-        # Reconstruct path
         path: List[Tuple[int, int]] = []
         cur: Optional[Tuple[int, int]] = goal
         while cur is not None:

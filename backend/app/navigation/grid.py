@@ -106,9 +106,6 @@ class GridEnvironment:
         self._grid[start[0]][start[1]].is_blocked = False
         self._grid[goal[0]][goal[1]].is_blocked = False
 
-    # ---------------------------------------------------------------------
-    # Helper validation utilities
-    # ---------------------------------------------------------------------
     def _in_bounds(self, point: Tuple[int, int]) -> bool:
         r, c = point
         return 0 <= r < self.rows and 0 <= c < self.cols
@@ -117,17 +114,11 @@ class GridEnvironment:
         if not self._in_bounds(point):
             raise ValueError(f"{name} coordinate {point} out of bounds for grid {self.rows}x{self.cols}")
 
-    # ---------------------------------------------------------------------
-    # Public properties
-    # ---------------------------------------------------------------------
     @property
     def version(self) -> int:
         """Current environment version. Incremented on any mutable change."""
         return self._version
 
-    # ---------------------------------------------------------------------
-    # Cell accessors & mutators
-    # ---------------------------------------------------------------------
     def get_cell(self, point: Tuple[int, int]) -> Cell:
         self._validate_point(point, "cell")
         r, c = point
@@ -166,18 +157,12 @@ class GridEnvironment:
         if changed:
             self._version += 1
 
-    # ---------------------------------------------------------------------
-    # Obstacle helpers (convenience wrappers)
-    # ---------------------------------------------------------------------
     def add_obstacle(self, point: Tuple[int, int]) -> None:
         self.set_cell(point, is_blocked=True)
 
     def remove_obstacle(self, point: Tuple[int, int]) -> None:
         self.set_cell(point, is_blocked=False)
 
-    # ---------------------------------------------------------------------
-    # Start / Goal management
-    # ---------------------------------------------------------------------
     def set_start(self, point: Tuple[int, int]) -> None:
         self._validate_point(point, "start")
         if self.get_cell(point).is_blocked:
@@ -192,9 +177,6 @@ class GridEnvironment:
         self.goal = point
         self._version += 1
 
-    # ---------------------------------------------------------------------
-    # Neighbor generation respecting movement mode and corner‑cutting rules
-    # ---------------------------------------------------------------------
     _FOUR_NEIGHBORS = [(-1, 0), (1, 0), (0, -1), (0, 1)]
     _EIGHT_NEIGHBORS = _FOUR_NEIGHBORS + [(-1, -1), (-1, 1), (1, -1), (1, 1)]
 
@@ -230,15 +212,12 @@ class GridEnvironment:
                 continue
             if self.get_cell((nr, nc)).is_blocked:
                 continue
-            if abs(dr) == 1 and abs(dc) == 1:  # diagonal
+            if abs(dr) == 1 and abs(dc) == 1:
                 if self.movement == MovementMode.EIGHT_DIRECTIONS and not self._can_move_diagonal((r, c), (nr, nc)):
                     continue
             neighbours.append((nr, nc))
         return neighbours
 
-    # ---------------------------------------------------------------------
-    # Random environment generation
-    # ---------------------------------------------------------------------
     def randomize(
         self,
         *,
@@ -317,9 +296,6 @@ class GridEnvironment:
                 self._version += 1
             # If after retries still no path, we leave the grid as‑is; callers can handle
 
-    # ---------------------------------------------------------------------
-    # Snapshot / copy utilities (useful for agents to share a stable view)
-    # ---------------------------------------------------------------------
     def snapshot(self) -> "GridEnvironment":
         """Return a deep copy of the environment with its current version.
         The copy shares no mutable state with the original.
@@ -330,9 +306,6 @@ class GridEnvironment:
         new_env._version = self._version
         return new_env
 
-    # ---------------------------------------------------------------------
-    # Utility display helpers (not required for core logic but handy for debugging)
-    # ---------------------------------------------------------------------
     def __repr__(self) -> str:
         return (
             f"GridEnvironment(rows={self.rows}, cols={self.cols}, movement={self.movement}, "

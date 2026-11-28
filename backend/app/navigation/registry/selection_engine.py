@@ -33,9 +33,6 @@ from .algorithm_registry import list_algorithms, get_metadata
 from .algorithm_metadata import AlgorithmMetadata
 from ..grid import GridEnvironment, MovementMode
 
-# ---------------------------------------------------------------------
-# Helper: simple agent profile definitions (could be loaded from JSON later)
-# ---------------------------------------------------------------------
 AGENT_PROFILES: Dict[str, Dict[str, Any]] = {
     "optimizer": {
         "agent_id": "optimizer",
@@ -69,9 +66,7 @@ AGENT_PROFILES: Dict[str, Dict[str, Any]] = {
     },
 }
 
-# ---------------------------------------------------------------------
-# Stage 1 – Environment analysis
-# ---------------------------------------------------------------------
+
 def analyze_environment(env: GridEnvironment) -> Dict[str, Any]:
     total_cells = env.rows * env.cols
     blocked = sum(1 for r in range(env.rows) for c in range(env.cols) if env.get_cell((r, c)).is_blocked)
@@ -90,25 +85,17 @@ def analyze_environment(env: GridEnvironment) -> Dict[str, Any]:
         "dynamic": dynamic,
     }
 
-# ---------------------------------------------------------------------
-# Stage 2 – Eligibility filtering
-# ---------------------------------------------------------------------
+
 def is_eligible(alg_meta: AlgorithmMetadata, env_info: Dict[str, Any], profile: Dict[str, Any]) -> bool:
-    # movement mode support
     if env_info["movement_mode"] not in alg_meta.movement_modes:
         return False
     # weighted terrain requirement
     if env_info["obstacle_density"] > 0 and not alg_meta.supports_weighted_terrain:
-        # algorithms that cannot handle terrain costs are still ok if all terrain_cost == 1,
-        # but we conservatively require support when any obstacle exists.
         return False
-    # risk handling
     if env_info["has_risk"] and not alg_meta.supports_risk:
         return False
-    # energy handling
     if env_info["has_energy"] and not alg_meta.supports_energy:
         return False
-    # dynamic support
     if profile["hard_constraints"].get("requires_dynamic") and not alg_meta.supports_dynamic:
         return False
     # hard risk ceiling – if max_risk is set, algorithm must support risk to enforce it
@@ -157,9 +144,7 @@ def score_algorithm(alg_meta: AlgorithmMetadata, profile: Dict[str, Any]) -> flo
         score += _CRITERIA_WEIGHTS["efficiency"]
     return score
 
-# ---------------------------------------------------------------------
-# Stage 4 – Selection
-# ---------------------------------------------------------------------
+
 def select_algorithm(env: GridEnvironment, agent_id: str) -> Tuple[str, Dict[str, Any], str]:
     if agent_id not in AGENT_PROFILES:
         raise ValueError(f"Unknown agent profile: {agent_id}")
@@ -170,16 +155,13 @@ def select_algorithm(env: GridEnvironment, agent_id: str) -> Tuple[str, Dict[str
         if is_eligible(meta, env_info, profile):
             eligible.append((alg_id, meta))
     if not eligible:
-        # fallback to Dijkstra (should always be eligible for weighted grids)
         fallback_id = "dijkstra"
         reason = "No eligible algorithm; falling back to Dijkstra"
         return fallback_id, {}, reason
-    # Score each eligible algorithm
+
     scored = [(alg_id, meta, score_algorithm(meta, profile)) for alg_id, meta in eligible]
-    # Deterministic tie‑break: sort by score descending then algorithm_id alphabetical
     scored.sort(key=lambda x: (-x[2], x[0]))
     chosen_id, chosen_meta, chosen_score = scored[0]
-    # Build config dict based on metadata defaults
     config = dict(chosen_meta.config_params)
     reason = f"Selected {chosen_meta.display_name} (id={chosen_id}) with score {chosen_score:.1f} for agent '{agent_id}'."
     return chosen_id, config, reason

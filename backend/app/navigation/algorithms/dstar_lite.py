@@ -24,7 +24,6 @@ INF = float('inf')
 def _movement_cost(env: GridEnvironment, src: Tuple[int, int], dst: Tuple[int, int]) -> float:
     sr, sc = src
     dr, dc = dst
-    # geometric distance
     if abs(sr - dr) + abs(sc - dc) == 2:
         base = sqrt(2)
     else:
@@ -45,18 +44,14 @@ class DStarLite(SearchAlgorithm):
     name = "dstar_lite"
 
     def __init__(self):
-        # These will be (re)initialised in ``search``
         self.g: Dict[Tuple[int, int], float] = {}
         self.rhs: Dict[Tuple[int, int], float] = {}
-        self.U: List[Tuple[Tuple[float, float], Tuple[int, int]]] = []  # priority queue
+        self.U: List[Tuple[Tuple[float, float], Tuple[int, int]]] = []
         self.km: float = 0.0
         self.start: Tuple[int, int] = (0, 0)
         self.goal: Tuple[int, int] = (0, 0)
         self.env: Optional[GridEnvironment] = None
 
-    # ---------------------------------------------------------------------
-    # Helper functions
-    # ---------------------------------------------------------------------
     def _heuristic(self, a: Tuple[int, int]) -> float:
         ar, ac = a
         sr, sc = self.start
@@ -135,9 +130,6 @@ class DStarLite(SearchAlgorithm):
             current = next_node
         return path
 
-    # ---------------------------------------------------------------------
-    # Public API
-    # ---------------------------------------------------------------------
     def search(self, env: GridEnvironment, start: Tuple[int, int], goal: Tuple[int, int]) -> PathResult:
         start_time = time.time()
         self._initialize(env, start, goal)

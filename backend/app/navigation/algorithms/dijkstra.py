@@ -25,8 +25,7 @@ class Dijkstra(SearchAlgorithm):
     def _edge_cost(self, env: GridEnvironment, src: Tuple[int, int], dst: Tuple[int, int]) -> float:
         sr, sc = src
         dr, dc = dst
-        # geometric distance
-        if abs(sr - dr) + abs(sc - dc) == 2:  # diagonal
+        if abs(sr - dr) + abs(sc - dc) == 2:
             base = (2 ** 0.5)
         else:
             base = 1.0
@@ -62,7 +61,6 @@ class Dijkstra(SearchAlgorithm):
             elapsed = (time.time() - start_time) * 1000.0
             return PathResult(path=None, cost=None, nodes_explored=nodes_explored, execution_time_ms=elapsed)
 
-        # Reconstruct path
         path: List[Tuple[int, int]] = []
         cur: Optional[Tuple[int, int]] = goal
         while cur is not None:
