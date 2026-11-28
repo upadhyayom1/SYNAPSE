@@ -145,8 +145,8 @@ export function MapThumbnail({ preset }: { preset: ScenarioPreset }) {
       <MapBackdrop theme={preset.theme} rows={16} cols={16} />
       {Array.from({length: 16}, (_, r) => Array.from({length: 16}, (_, c) => <g key={`${r}-${c}`}><rect x={c} y={r} width="1" height="1" fill={(r+c)%2 ? p.alternate : p.floor} fillOpacity=".74" stroke={p.grid} strokeWidth=".017"/>{!obstacleSet.has(`${r},${c}`) && <MapFloorDetail theme={preset.theme} x={c} y={r}/>}</g>))}
       {preset.obstacles.map(([r,c], i) => <MapObstacle key={i} theme={preset.theme} x={c} y={r} />)}
-      <circle cx={preset.start.col + .5} cy={preset.start.row + .5} r=".4" fill="#72E1CF" stroke="#0C1427" strokeWidth=".15" />
-      <circle cx={preset.goal.col + .5} cy={preset.goal.row + .5} r=".4" fill="#FFC86A" stroke="#0C1427" strokeWidth=".15" />
+      <circle cx={preset.start.col + .5} cy={preset.start.row + .5} r=".4" fill="#9BC5AC" stroke="#090909" strokeWidth=".15" />
+      <circle cx={preset.goal.col + .5} cy={preset.goal.row + .5} r=".4" fill="#F7B955" stroke="#090909" strokeWidth=".15" />
     </svg>
   );
 }

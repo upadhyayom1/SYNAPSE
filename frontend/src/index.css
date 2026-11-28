@@ -5,82 +5,98 @@
   --font-sans: "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-bg-main: #0C1427;
-  --color-bg-surface: #17233C;
-  --color-bg-elevated: #223351;
-  --color-bg-recessed: #081121;
-  --color-grid-line: #415574;
-  --color-border-subtle: #344766;
-  --color-border-strong: #607697;
+  --color-bg-main: #090909;
+  --color-bg-surface: #191715;
+  --color-bg-elevated: #29241F;
+  --color-bg-recessed: #080706;
+  --color-grid-line: #554633;
+  --color-border-subtle: #3A3026;
+  --color-border-strong: #806B50;
 
-  --color-text-primary: #F4F6FB;
-  --color-text-secondary: #B7C6DD;
-  --color-text-muted: #8EA4C2;
+  --color-text-primary: #F5EBD8;
+  --color-text-secondary: #C8B99F;
+  --color-text-muted: #9C8C76;
 
-  --color-agent-efficiency: #FFC86A;
-  --color-agent-safety: #72E1CF;
-  --color-agent-judge: #E6EFFF;
-  --color-agent-baseline: #A9BCD8;
+  --color-agent-efficiency: #F7B955;
+  --color-agent-safety: #9BC5AC;
+  --color-agent-judge: #F2E4C6;
+  --color-agent-baseline: #B7AA94;
 
   --color-status-success: #7AD7A6;
   --color-status-error: #FF8B83;
 }
 
+/* Shared obsidian / brass material system across every application screen. */
 .game-shell {
-  background-color: #0C1427;
-  background-image:
-    radial-gradient(circle at 17% 14%, rgba(95, 110, 216, .22), transparent 34%),
-    radial-gradient(circle at 88% 78%, rgba(55, 190, 176, .16), transparent 35%),
-    linear-gradient(135deg, #0C1427, #111d37 53%, #0C1427);
+  background: #090909;
+  --clock-brass: #f7b955;
 }
-
-.game-shell [class~="bg-[#17233C]"],
-.game-shell [class~="bg-[#223351]"] {
-  background-color: rgba(27, 43, 75, .8);
-  backdrop-filter: blur(18px);
-  box-shadow: inset 0 1px rgba(221, 237, 255, .07), 0 9px 32px rgba(3, 8, 26, .16);
+.game-shell [class~="bg-[#191715]"],
+.game-shell [class~="bg-[#29241F]"] {
+  background: linear-gradient(145deg, rgba(34, 29, 23, .94), rgba(17, 16, 14, .96));
+  backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px rgba(255, 222, 164, .06), 0 8px 24px #0003;
 }
-
-.game-shell section,
-.game-shell aside,
+.game-shell section, .game-shell aside, .game-glass-panel { border-radius: 5px; }
 .game-glass-panel {
-  border-radius: 16px;
-}
-
-.game-glass-panel {
-  background: linear-gradient(140deg, rgba(44, 63, 102, .8), rgba(18, 32, 59, .78));
-  border: 1px solid rgba(150, 189, 236, .26);
-  box-shadow: inset 0 1px rgba(229, 241, 255, .12), 0 12px 32px rgba(4, 10, 28, .2);
+  background: linear-gradient(140deg, #242019e8, #100f0ee8);
+  border: 1px solid #665037;
+  box-shadow: inset 0 1px #ffe2a91a, 0 12px 32px #0005;
   backdrop-filter: blur(20px);
 }
-
-.game-shell button,
-.game-shell select,
-.game-input {
-  border-radius: 9px;
-}
-
+.game-shell button, .game-shell select, .game-input { border-radius: 3px; }
+.game-shell button { transition: background-color 160ms, border-color 160ms, box-shadow 160ms; }
+.game-shell button:hover:not(:disabled) { border-color: #ab8050; }
+.game-shell button:focus-visible, .game-shell a:focus-visible, .game-input:focus-visible,
+.game-shell select:focus-visible { outline: 2px solid #f7b955; outline-offset: 3px; }
 .game-button {
-  background: linear-gradient(135deg, #FFC86A, #FF9E78);
-  color: #081121;
-  font-weight: 700;
+  background: linear-gradient(#ffd17b, #d99035);
+  color: #080706; font-weight: 700;
   border: 1px solid #ffe4ae;
-  box-shadow: 0 3px 0 #a46c57;
+  box-shadow: 0 3px 0 #73451c, inset 0 1px #fff5;
   cursor: pointer;
 }
-
-.game-button:focus-visible,
-.game-input:focus-visible {
-  outline: 2px solid #72E1CF;
-  outline-offset: 2px;
-}
-
 .game-input {
-  height: 36px;
-  padding: 0 10px;
-  color: #F4F6FB;
-  background: rgba(7, 15, 33, .65);
-  border: 1px solid #607697;
+  height: 36px; padding: 0 10px; color: #F5EBD8;
+  background: #080706; border: 1px solid #806B50;
+}
+.clockwork-hero {
+  position: relative; isolation: isolate; overflow: hidden;
+  min-height: 340px; padding: clamp(24px, 4vw, 54px);
+  display: flex; align-items: center;
+  border: 1px solid #6c4c2a;
+  background: #100e0b;
+}
+.clockwork-hero::before {
+  content: ''; position: absolute; inset: 0; z-index: -2;
+  background: url('/art/clockwork-observatory.png') center 48% / cover;
+  image-rendering: pixelated;
+}
+.clockwork-hero::after {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, #080706f5 0%, #080706df 32%, #08070655 67%, #08070622), linear-gradient(0deg, #080706a0, transparent 40%);
+}
+.clockwork-hero-copy { max-width: 520px; position: relative; z-index: 2; }
+.clockwork-eyebrow { font: 10px var(--font-mono); letter-spacing: .22em; text-transform: uppercase; color: #f7b955; }
+.clockwork-title { font-size: clamp(32px, 4vw, 54px); line-height: 1.08; letter-spacing: -.025em; font-weight: 600; margin: 18px 0; }
+.clockwork-title span { color: #f7b955; }
+.clockwork-embers { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+.clockwork-embers i { position:absolute; bottom: -8px; left:var(--x); width:3px; height:3px; background:#ffd389; box-shadow:0 0 9px #ff9a2c; opacity:0; }
+.clockwork-dial { position:absolute; right:4%; top:36px; width:84px; height:84px; color:#ffc976; opacity:.65; }
+.clockwork-hand { transform-origin:50px 50px; }
+.robot-portrait { object-fit:contain; image-rendering:auto; filter:drop-shadow(0 3px 2px #0008); }
+@media (max-width: 640px) {
+  .clockwork-hero { min-height: 350px; }
+  .clockwork-hero::after { background:linear-gradient(90deg,#080706ed,#08070699); }
+  .clockwork-dial { display:none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .clockwork-embers i { animation: emberRise 8s linear infinite; animation-delay:var(--delay); }
+  .clockwork-hand { animation: clockTurn 60s linear infinite; }
+  .robot-idle { animation: robotIdle 3.8s ease-in-out infinite; }
+  @keyframes emberRise { 0% { opacity:0; transform:translate(0,0); } 20% {opacity:.6;} 80% {opacity:.3;} 100% {opacity:0;transform:translate(25px,-330px);} }
+  @keyframes clockTurn { to {transform:rotate(360deg);} }
+  @keyframes robotIdle { 0%,100% {translate:0 0;} 50% {translate:0 -2px;} }
 }
 
 @layer base {
@@ -88,8 +104,8 @@
   body,
   #root {
     height: 100%;
-    background-color: #0C1427;
-    color: #F4F6FB;
+    background-color: #090909;
+    color: #F5EBD8;
     font-family: var(--font-sans);
     letter-spacing: 0.005em;
   }
@@ -153,7 +169,7 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #081121;
+  background: #080706;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -175,8 +191,8 @@ input[type="range"].tactical-slider {
 
 input[type="range"].tactical-slider::-webkit-slider-runnable-track {
   height: 6px;
-  background: #081121;
-  border: 1px solid #415574;
+  background: #080706;
+  border: 1px solid #554633;
 }
 
 input[type="range"].tactical-slider::-webkit-slider-thumb {
@@ -184,14 +200,14 @@ input[type="range"].tactical-slider::-webkit-slider-thumb {
   appearance: none;
   width: 12px;
   height: 16px;
-  background: #F4F6FB;
-  border: 1px solid #081121;
+  background: #F5EBD8;
+  border: 1px solid #080706;
   margin-top: -6px;
   border-radius: 1px;
 }
 
 input[type="range"].tactical-slider:focus-visible::-webkit-slider-thumb {
-  outline: 2px solid #FFC86A;
+  outline: 2px solid #F7B955;
   outline-offset: 1px;
 }
 

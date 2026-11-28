@@ -139,23 +139,23 @@ export function EfficiencyBotGroup({ scale = 1, emphasized = false }: RobotSvgPr
       <polygon
         points="-0.30,-0.24 0.14,-0.22 0.36,-0.08 0.36,0.08 0.14,0.22 -0.30,0.24 -0.36,0.12 -0.36,-0.12"
         fill="#1A2228"
-        stroke={emphasized ? '#F2BE68' : '#FFC86A'}
+        stroke={emphasized ? '#F2BE68' : '#F7B955'}
         strokeWidth={emphasized ? '0.055' : '0.042'}
         strokeLinejoin="miter"
       />
       {/* Amber hull identification chevrons */}
       <polygon
         points="-0.18,-0.14 0.04,-0.14 0.12,0 0.04,0.14 -0.18,0.14 -0.10,0"
-        fill="#FFC86A"
+        fill="#F7B955"
         fillOpacity="0.88"
       />
       {/* Rear heat-sink vent */}
-      <line x1="-0.28" y1="-0.11" x2="-0.28" y2="0.11" stroke="#8EA4C2" strokeWidth="0.04" />
+      <line x1="-0.28" y1="-0.11" x2="-0.28" y2="0.11" stroke="#9C8C76" strokeWidth="0.04" />
       {/* Forward-facing optical rangefinder sensor */}
-      <rect x="0.21" y="-0.10" width="0.10" height="0.20" fill="#081121" stroke="#FFC86A" strokeWidth="0.025" />
+      <rect x="0.21" y="-0.10" width="0.10" height="0.20" fill="#080706" stroke="#F7B955" strokeWidth="0.025" />
       <line x1="0.27" y1="-0.07" x2="0.27" y2="0.07" stroke="#F5CE87" strokeWidth="0.04" />
       {/* Directional nose emitter cone */}
-      <polygon points="0.37,-0.06 0.49,-0.13 0.49,0.13 0.37,0.06" fill="#FFC86A" fillOpacity="0.22" />
+      <polygon points="0.37,-0.06 0.49,-0.13 0.49,0.13 0.37,0.06" fill="#F7B955" fillOpacity="0.22" />
     </g>
   );
 }
@@ -173,7 +173,7 @@ export function SafetyBotGroup({ scale = 1, emphasized = false }: RobotSvgProps)
         cy="0"
         r="0.46"
         fill="none"
-        stroke="#72E1CF"
+        stroke="#9BC5AC"
         strokeWidth="0.028"
         strokeDasharray="0.11 0.08"
         strokeOpacity={emphasized ? '0.78' : '0.45'}
@@ -183,7 +183,7 @@ export function SafetyBotGroup({ scale = 1, emphasized = false }: RobotSvgProps)
       <polygon
         points="-0.22,-0.34 0.20,-0.34 0.38,0 0.20,0.34 -0.22,0.34 -0.38,0"
         fill="#182226"
-        stroke={emphasized ? '#7AD0C1' : '#72E1CF'}
+        stroke={emphasized ? '#7AD0C1' : '#9BC5AC'}
         strokeWidth={emphasized ? '0.055' : '0.044'}
         strokeLinejoin="miter"
       />
@@ -195,11 +195,11 @@ export function SafetyBotGroup({ scale = 1, emphasized = false }: RobotSvgProps)
         strokeWidth="0.035"
       />
       {/* Teal forward bumper stripes */}
-      <line x1="0.18" y1="-0.22" x2="0.30" y2="-0.04" stroke="#72E1CF" strokeWidth="0.05" />
-      <line x1="0.18" y1="0.22" x2="0.30" y2="0.04" stroke="#72E1CF" strokeWidth="0.05" />
+      <line x1="0.18" y1="-0.22" x2="0.30" y2="-0.04" stroke="#9BC5AC" strokeWidth="0.05" />
+      <line x1="0.18" y1="0.22" x2="0.30" y2="0.04" stroke="#9BC5AC" strokeWidth="0.05" />
       {/* Circular central proximity sensor turret */}
-      <circle cx="-0.02" cy="0" r="0.16" fill="#081121" stroke="#72E1CF" strokeWidth="0.04" />
-      <circle cx="-0.02" cy="0" r="0.06" fill="#72E1CF" />
+      <circle cx="-0.02" cy="0" r="0.16" fill="#080706" stroke="#9BC5AC" strokeWidth="0.04" />
+      <circle cx="-0.02" cy="0" r="0.06" fill="#9BC5AC" />
       {/* Forward heading index notch */}
       <line x1="0.14" y1="0" x2="0.32" y2="0" stroke="#8CE0D2" strokeWidth="0.04" />
     </g>
@@ -218,9 +218,9 @@ export function BaselineBotGroup({ scale = 1, emphasized = false }: RobotSvgProp
         y="-0.24"
         width="0.54"
         height="0.48"
-        fill="#081121"
+        fill="#080706"
         fillOpacity="0.65"
-        stroke="#A9BCD8"
+        stroke="#B7AA94"
         strokeWidth={emphasized ? '0.05' : '0.035'}
         strokeDasharray="0.12 0.06"
       />
@@ -230,7 +230,7 @@ export function BaselineBotGroup({ scale = 1, emphasized = false }: RobotSvgProp
         stroke="#C5CFD8"
         strokeWidth="0.042"
       />
-      <circle cx="-0.14" cy="0" r="0.04" fill="#A9BCD8" />
+      <circle cx="-0.14" cy="0" r="0.04" fill="#B7AA94" />
     </g>
   );
 }
@@ -239,10 +239,10 @@ export function BaselineBotGroup({ scale = 1, emphasized = false }: RobotSvgProp
 export function ExtraBotGroup({ color, scale = 1 }: { color: string; scale?: number }) {
   return (
     <g transform={`scale(${scale})`}>
-      <path d="M-.32-.26L.16-.3L.39 0L.16.3L-.32.26Z" fill="#17233C" stroke={color} strokeWidth=".055" />
+      <path d="M-.32-.26L.16-.3L.39 0L.16.3L-.32.26Z" fill="#191715" stroke={color} strokeWidth=".055" />
       <path d="M-.17-.18L.14 0L-.17.18" fill="none" stroke={color} strokeWidth=".065" />
-      <circle cx=".15" cy="0" r=".085" fill="#F4F6FB" />
-      <path d="M-.25-.34V.34" stroke="#081121" strokeWidth=".08" />
+      <circle cx=".15" cy="0" r=".085" fill="#F5EBD8" />
+      <path d="M-.25-.34V.34" stroke="#080706" strokeWidth=".08" />
     </g>
   );
 }

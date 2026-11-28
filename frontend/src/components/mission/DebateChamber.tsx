@@ -51,13 +51,13 @@ function parseCoordToken(token: string, rows: number, cols: number): Coord | nul
 function speakerAccent(speaker: DebateEntry['speaker']): string {
   switch (speaker) {
     case 'efficiency':
-      return '#FFC86A';
+      return '#F7B955';
     case 'safety':
-      return '#72E1CF';
+      return '#9BC5AC';
     case 'judge':
-      return '#E6EFFF';
+      return '#F2E4C6';
     case 'baseline':
-      return '#A9BCD8';
+      return '#B7AA94';
     case 'verifier':
       return '#7AD7A6';
   }
@@ -174,8 +174,8 @@ export function DebateChamber({
           onClick={() => handleCoordClick(part.coord, associatedAgent)}
           className={`inline-flex items-center gap-0.5 px-1 mx-0.5 border rounded-[1px] font-mono text-[10px] align-baseline transition-colors cursor-pointer ${
             isActive
-              ? 'bg-[#FF8B83]/20 border-[#FF8B83] text-[#F4F6FB]'
-              : 'bg-[#081121] border-[#415574] text-[#F4F6FB] hover:border-[#FFC86A]'
+              ? 'bg-[#FF8B83]/20 border-[#FF8B83] text-[#F5EBD8]'
+              : 'bg-[#080706] border-[#554633] text-[#F5EBD8] hover:border-[#F7B955]'
           }`}
         >
           {part.token}
@@ -187,14 +187,14 @@ export function DebateChamber({
   return (
     <div className="space-y-3" data-testid="stage-debate-panel">
       {/* Official Tactical Debate Header + Active Speaker & Round Status */}
-      <div className="bg-[#0C1427] border border-[#344766] p-3 space-y-2.5">
+      <div className="bg-[#090909] border border-[#3A3026] p-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#FFC86A] truncate">
+            <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#F7B955] truncate">
               {debateConcluded ? 'ROUND 04 — REVIEW COMPLETE' : activeRoundLabel}
             </div>
-            <div className="text-[11px] font-mono text-[#B7C6DD] flex items-center gap-1.5 mt-0.5">
-              <span className="text-[#8EA4C2]">SPEAKER:</span>
+            <div className="text-[11px] font-mono text-[#C8B99F] flex items-center gap-1.5 mt-0.5">
+              <span className="text-[#9C8C76]">SPEAKER:</span>
               <span
                 className="font-semibold"
                 style={{
@@ -211,10 +211,10 @@ export function DebateChamber({
           </div>
 
           <div className="text-right font-mono text-[10px] tabular-nums shrink-0">
-            <div className="text-[#F4F6FB]">
+            <div className="text-[#F5EBD8]">
               RECORD {String(clampedCount).padStart(2, '0')} / {String(totalEntries).padStart(2, '0')}
             </div>
-            <div className="text-[#8EA4C2]">
+            <div className="text-[#9C8C76]">
               {isDebatePlaying ? 'STREAMING' : debateConcluded ? 'CONCLUDED' : 'PAUSED'}
             </div>
           </div>
@@ -226,12 +226,12 @@ export function DebateChamber({
             <button
               type="button"
               onClick={onToggleDebatePlay}
-              className="h-7 px-2 bg-[#17233C] hover:bg-[#223351] border border-[#415574] hover:border-[#FFC86A] text-[10px] font-mono text-[#F4F6FB] rounded-[2px] flex items-center gap-1 cursor-pointer"
+              className="h-7 px-2 bg-[#191715] hover:bg-[#29241F] border border-[#554633] hover:border-[#F7B955] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center gap-1 cursor-pointer"
             >
               {isDebatePlaying ? (
-                <Pause className="w-3 h-3 text-[#FFC86A]" aria-hidden="true" />
+                <Pause className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
               ) : (
-                <Play className="w-3 h-3 text-[#FFC86A] fill-current" aria-hidden="true" />
+                <Play className="w-3 h-3 text-[#F7B955] fill-current" aria-hidden="true" />
               )}
               <span>{isDebatePlaying ? 'Pause' : 'Play'}</span>
             </button>
@@ -241,7 +241,7 @@ export function DebateChamber({
               aria-label="Previous debate entry"
               disabled={clampedCount <= 1}
               onClick={() => onStepDebate(-1)}
-              className="h-7 px-1.5 bg-[#081121] hover:bg-[#223351] border border-[#344766] text-[10px] font-mono text-[#B7C6DD] hover:text-[#F4F6FB] disabled:opacity-35 rounded-[2px] flex items-center gap-0.5 cursor-pointer disabled:cursor-not-allowed"
+              className="h-7 px-1.5 bg-[#080706] hover:bg-[#29241F] border border-[#3A3026] text-[10px] font-mono text-[#C8B99F] hover:text-[#F5EBD8] disabled:opacity-35 rounded-[2px] flex items-center gap-0.5 cursor-pointer disabled:cursor-not-allowed"
             >
               <ChevronLeft className="w-3 h-3" aria-hidden="true" />
               <span>Prev</span>
@@ -252,7 +252,7 @@ export function DebateChamber({
               aria-label="Next debate entry"
               disabled={clampedCount >= totalEntries}
               onClick={() => onStepDebate(1)}
-              className="h-7 px-1.5 bg-[#081121] hover:bg-[#223351] border border-[#344766] text-[10px] font-mono text-[#B7C6DD] hover:text-[#F4F6FB] disabled:opacity-35 rounded-[2px] flex items-center gap-0.5 cursor-pointer disabled:cursor-not-allowed"
+              className="h-7 px-1.5 bg-[#080706] hover:bg-[#29241F] border border-[#3A3026] text-[10px] font-mono text-[#C8B99F] hover:text-[#F5EBD8] disabled:opacity-35 rounded-[2px] flex items-center gap-0.5 cursor-pointer disabled:cursor-not-allowed"
             >
               <span>Next</span>
               <ChevronRight className="w-3 h-3" aria-hidden="true" />
@@ -263,7 +263,7 @@ export function DebateChamber({
             <button
               type="button"
               onClick={() => onReplayRound(roundFilter === 'all' ? activeRoundNumber : roundFilter)}
-              className="h-7 px-2 bg-[#081121] hover:bg-[#223351] border border-[#344766] text-[10px] font-mono text-[#B7C6DD] hover:text-[#F4F6FB] rounded-[2px] flex items-center gap-1 cursor-pointer"
+              className="h-7 px-2 bg-[#080706] hover:bg-[#29241F] border border-[#3A3026] text-[10px] font-mono text-[#C8B99F] hover:text-[#F5EBD8] rounded-[2px] flex items-center gap-1 cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" aria-hidden="true" />
               <span>Replay Round</span>
@@ -272,9 +272,9 @@ export function DebateChamber({
             <button
               type="button"
               onClick={onSkipToVerdict}
-              className="h-7 px-2 bg-[#081121] hover:bg-[#223351] border border-[#415574] hover:border-[#FFC86A] text-[10px] font-mono text-[#F4F6FB] rounded-[2px] flex items-center gap-1 cursor-pointer"
+              className="h-7 px-2 bg-[#080706] hover:bg-[#29241F] border border-[#554633] hover:border-[#F7B955] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center gap-1 cursor-pointer"
             >
-              <FastForward className="w-3 h-3 text-[#FFC86A]" aria-hidden="true" />
+              <FastForward className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
               <span>Skip to Verdict</span>
             </button>
           </div>
@@ -293,8 +293,8 @@ export function DebateChamber({
             onClick={() => setRoundFilter('all')}
             className={`h-6 px-1 border rounded-[2px] text-[10px] font-mono cursor-pointer text-center truncate ${
               roundFilter === 'all'
-                ? 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
-                : 'bg-[#081121] border-[#344766] text-[#B7C6DD] hover:text-[#F4F6FB]'
+                ? 'bg-[#29241F] border-[#F7B955] text-[#F5EBD8]'
+                : 'bg-[#080706] border-[#3A3026] text-[#C8B99F] hover:text-[#F5EBD8]'
             }`}
           >
             ALL ({clampedCount})
@@ -322,8 +322,8 @@ export function DebateChamber({
                 onClick={() => setRoundFilter(rn)}
                 className={`h-6 px-1 border rounded-[2px] text-[10px] font-mono cursor-pointer text-center truncate disabled:opacity-35 ${
                   roundFilter === rn
-                    ? 'bg-[#223351] border-[#FFC86A] text-[#F4F6FB]'
-                    : 'bg-[#081121] border-[#344766] text-[#B7C6DD] hover:text-[#F4F6FB]'
+                    ? 'bg-[#29241F] border-[#F7B955] text-[#F5EBD8]'
+                    : 'bg-[#080706] border-[#3A3026] text-[#C8B99F] hover:text-[#F5EBD8]'
                 }`}
               >
                 {shortTitle} ({countInRound})
@@ -346,10 +346,10 @@ export function DebateChamber({
             <div key={entry.id} className="space-y-2">
               {showRoundDivider && (
                 <div className="flex items-center gap-2 pt-1">
-                  <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#B7C6DD] whitespace-nowrap">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#C8B99F] whitespace-nowrap">
                     {entry.roundLabel}
                   </span>
-                  <div className="h-px flex-1 bg-[#344766]" />
+                  <div className="h-px flex-1 bg-[#3A3026]" />
                 </div>
               )}
 
@@ -357,7 +357,7 @@ export function DebateChamber({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.18 }}
-                className="bg-[#0C1427] border border-[#344766] overflow-hidden"
+                className="bg-[#090909] border border-[#3A3026] overflow-hidden"
                 style={{ borderLeftWidth: '2px', borderLeftColor: accent }}
               >
                 {/* Record Header */}
@@ -372,21 +372,21 @@ export function DebateChamber({
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 text-[10px] font-mono shrink-0">
-                    <span className="text-[#F4F6FB]">{entry.claimType}</span>
-                    <span aria-hidden="true" className="text-[#607697]">·</span>
-                    <span className="text-[#8EA4C2]">{entry.roundCode}</span>
-                    <span aria-hidden="true" className="text-[#607697]">·</span>
-                    <span className="text-[#8EA4C2] tabular-nums">{entry.timestampLabel}</span>
+                    <span className="text-[#F5EBD8]">{entry.claimType}</span>
+                    <span aria-hidden="true" className="text-[#806B50]">·</span>
+                    <span className="text-[#9C8C76]">{entry.roundCode}</span>
+                    <span aria-hidden="true" className="text-[#806B50]">·</span>
+                    <span className="text-[#9C8C76] tabular-nums">{entry.timestampLabel}</span>
                   </div>
                 </div>
 
                 {/* Argument Body with Inline Interactive Coordinates */}
                 <div className="p-3 space-y-2.5">
                   <div>
-                    <h4 className="font-sans text-[13px] font-medium text-[#F4F6FB] leading-snug mb-1">
+                    <h4 className="font-sans text-[13px] font-medium text-[#F5EBD8] leading-snug mb-1">
                       {entry.headline}
                     </h4>
-                    <p className="text-[12px] text-[#B7C6DD] leading-relaxed">
+                    <p className="text-[12px] text-[#C8B99F] leading-relaxed">
                       {renderInlineCoordinateText(entry.body, entry.associatedAgent)}
                     </p>
                   </div>
@@ -397,9 +397,9 @@ export function DebateChamber({
                       {entry.evidenceMetrics.map((m) => (
                         <div
                           key={m.label}
-                          className="bg-[#081121] border border-[#1E252A] px-2 py-1"
+                          className="bg-[#080706] border border-[#1E252A] px-2 py-1"
                         >
-                          <div className="text-[9px] font-mono uppercase text-[#8EA4C2] truncate">
+                          <div className="text-[9px] font-mono uppercase text-[#9C8C76] truncate">
                             {m.label}
                           </div>
                           <div
@@ -407,10 +407,10 @@ export function DebateChamber({
                               m.tone === 'positive'
                                 ? 'text-[#7AD7A6]'
                                 : m.tone === 'warning'
-                                ? 'text-[#FFC86A]'
+                                ? 'text-[#F7B955]'
                                 : m.tone === 'error'
                                 ? 'text-[#FF8B83]'
-                                : 'text-[#F4F6FB]'
+                                : 'text-[#F5EBD8]'
                             }`}
                           >
                             {m.value}
@@ -424,7 +424,7 @@ export function DebateChamber({
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     {entry.citedCoords.length > 0 ? (
                       <div className="flex flex-wrap items-center gap-1">
-                        <span className="text-[9px] font-mono uppercase text-[#8EA4C2] mr-0.5">
+                        <span className="text-[9px] font-mono uppercase text-[#9C8C76] mr-0.5">
                           CELLS:
                         </span>
                         {entry.citedCoords.map((coord) => {
@@ -441,8 +441,8 @@ export function DebateChamber({
                               onClick={() => handleCoordClick(coord, entry.associatedAgent)}
                               className={`px-1.5 py-0.5 text-[10px] font-mono border rounded-[1px] flex items-center gap-1 transition-colors cursor-pointer ${
                                 isLocked
-                                  ? 'bg-[#FF8B83]/20 border-[#FF8B83] text-[#F4F6FB]'
-                                  : 'bg-[#081121] border-[#2D363C] text-[#B7C6DD] hover:border-[#FFC86A] hover:text-[#F4F6FB]'
+                                  ? 'bg-[#FF8B83]/20 border-[#FF8B83] text-[#F5EBD8]'
+                                  : 'bg-[#080706] border-[#2D363C] text-[#C8B99F] hover:border-[#F7B955] hover:text-[#F5EBD8]'
                               }`}
                             >
                               <Crosshair className="w-2.5 h-2.5" aria-hidden="true" />
@@ -465,8 +465,8 @@ export function DebateChamber({
                         }
                         className={`px-1.5 py-0.5 text-[10px] font-mono border rounded-[1px] cursor-pointer transition-colors ${
                           isRouteFocused
-                            ? 'bg-[#223351] border-[#F4F6FB] text-[#F4F6FB]'
-                            : 'bg-[#081121] border-[#344766] text-[#B7C6DD] hover:text-[#F4F6FB]'
+                            ? 'bg-[#29241F] border-[#F5EBD8] text-[#F5EBD8]'
+                            : 'bg-[#080706] border-[#3A3026] text-[#C8B99F] hover:text-[#F5EBD8]'
                         }`}
                       >
                         {isRouteFocused
@@ -487,7 +487,7 @@ export function DebateChamber({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="uppercase tracking-[0.08em] text-[#B7C6DD]">
+                      <span className="uppercase tracking-[0.08em] text-[#C8B99F]">
                         VERIFICATION RECORD · {entry.verificationRecord.label}
                       </span>
                       <span
@@ -509,37 +509,37 @@ export function DebateChamber({
                     </div>
                     <div className="grid grid-cols-5 gap-1 text-[9px] tabular-nums">
                       <div>
-                        <span className="text-[#8EA4C2] block">DIST</span>
-                        <span className="text-[#F4F6FB]">
+                        <span className="text-[#9C8C76] block">DIST</span>
+                        <span className="text-[#F5EBD8]">
                           {entry.verificationRecord.distance !== null
                             ? `${entry.verificationRecord.distance}`
                             : '—'}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[#8EA4C2] block">MIN CLR</span>
-                        <span className="text-[#F4F6FB]">
+                        <span className="text-[#9C8C76] block">MIN CLR</span>
+                        <span className="text-[#F5EBD8]">
                           {entry.verificationRecord.minClearance !== null
                             ? `${entry.verificationRecord.minClearance}c`
                             : '—'}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[#8EA4C2] block">W-COST</span>
-                        <span className="text-[#F4F6FB]">
+                        <span className="text-[#9C8C76] block">W-COST</span>
+                        <span className="text-[#F5EBD8]">
                           {entry.verificationRecord.weightedCost !== null
                             ? entry.verificationRecord.weightedCost.toFixed(1)
                             : '—'}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[#8EA4C2] block">NODES</span>
-                        <span className="text-[#F4F6FB]">
+                        <span className="text-[#9C8C76] block">NODES</span>
+                        <span className="text-[#F5EBD8]">
                           {entry.verificationRecord.expandedNodes}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[#8EA4C2] block">COLLIS</span>
+                        <span className="text-[#9C8C76] block">COLLIS</span>
                         <span
                           className={
                             entry.verificationRecord.collisions === 0
@@ -565,14 +565,14 @@ export function DebateChamber({
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2 }}
-          className="bg-[#14191D] border border-[#415574] p-3.5 space-y-3"
+          className="bg-[#14191D] border border-[#554633] p-3.5 space-y-3"
           data-testid="debate-concluded-panel"
         >
           <div className="space-y-1 font-mono">
-            <div className="text-[11px] font-semibold tracking-[0.12em] text-[#F4F6FB] uppercase">
+            <div className="text-[11px] font-semibold tracking-[0.12em] text-[#F5EBD8] uppercase">
               DEBATE CONCLUDED
             </div>
-            <div className="grid grid-cols-1 gap-0.5 text-[10px] text-[#B7C6DD]">
+            <div className="grid grid-cols-1 gap-0.5 text-[10px] text-[#C8B99F]">
               <div className="flex items-center gap-1.5">
                 <Check className="w-3 h-3 text-[#7AD7A6] shrink-0" aria-hidden="true" />
                 <span>ALL PROPOSALS REVIEWED</span>
@@ -582,8 +582,8 @@ export function DebateChamber({
                 <span>VERIFICATION RECORDS AVAILABLE</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="w-3 text-center text-[#FFC86A] shrink-0">›</span>
-                <span className="text-[#F4F6FB]">AWAITING JUDGE DECISION</span>
+                <span className="w-3 text-center text-[#F7B955] shrink-0">›</span>
+                <span className="text-[#F5EBD8]">AWAITING JUDGE DECISION</span>
               </div>
             </div>
           </div>
@@ -591,7 +591,7 @@ export function DebateChamber({
           <button
             type="button"
             onClick={onProceedToVerdict}
-            className="w-full h-9 bg-[#FFC86A] hover:bg-[#FFDA91] text-[#081121] text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="w-full h-9 bg-[#F7B955] hover:bg-[#FFD78D] text-[#080706] text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             <span>Proceed to Judge Verdict</span>
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
