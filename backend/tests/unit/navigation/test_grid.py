@@ -1,8 +1,8 @@
 import pytest
-from backend.app.navigation import GridEnvironment, Cell, MovementMode
+from app.navigation import Cell, GridEnvironment, MovementMode
 
 
-def test_initialization_default():$env:PYTHONPATH = "$PWD\.."
+def test_initialization_default():
     env = GridEnvironment()
     assert env.rows == 20
     assert env.cols == 20

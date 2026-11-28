@@ -38,17 +38,15 @@ class BFS(SearchAlgorithm):
                     came_from[nb] = current
                     frontier.append(nb)
         else:
-            # Goal not reached
             elapsed = (time.time() - start_time) * 1000.0
             return PathResult(path=None, cost=None, nodes_explored=nodes_explored, execution_time_ms=elapsed)
 
-        # Reconstruct path
         path: List[Tuple[int, int]] = []
         cur: Optional[Tuple[int, int]] = goal
         while cur is not None:
             path.append(cur)
             cur = came_from[cur]
         path.reverse()
-        cost = len(path) - 1  # number of moves
+        cost = len(path) - 1
         elapsed = (time.time() - start_time) * 1000.0
         return PathResult(path=path, cost=cost, nodes_explored=nodes_explored, execution_time_ms=elapsed)

@@ -17,9 +17,6 @@ from ..algorithms import (
 )
 from .algorithm_metadata import AlgorithmMetadata
 
-# ---------------------------------------------------------------------
-# Metadata definitions – each entry mirrors the capabilities of the class.
-# ---------------------------------------------------------------------
 _METADATA: Dict[str, AlgorithmMetadata] = {
     "bfs": AlgorithmMetadata(
         algorithm_id="bfs",
@@ -114,7 +111,6 @@ _METADATA: Dict[str, AlgorithmMetadata] = {
     ),
 }
 
-# Mapping from ID to concrete algorithm class
 _ALGO_CLASS: Dict[str, Type] = {
     "bfs": BFS,
     "dijkstra": Dijkstra,
