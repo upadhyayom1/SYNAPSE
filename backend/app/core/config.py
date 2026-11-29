@@ -63,6 +63,25 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
+    # LLM Provider settings (backend-only secrets; optional so fake-model tests run without keys)
+    groq_api_key: SecretStr | None = Field(default=None)
+    gemini_api_key: SecretStr | None = Field(default=None)
+    llm_primary_provider: Literal["groq", "gemini", "fake"] = "groq"
+    llm_primary_model_id: str = Field(default="openai/gpt-oss-120b", min_length=1)
+    llm_fallback_provider: Literal["groq", "gemini"] | None = "gemini"
+    llm_fallback_model_id: str | None = Field(default="gemini-2.5-flash")
+    llm_request_timeout_s: float = Field(default=30.0, gt=0.0, le=300.0)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+
+    # Bounded agent runtime & server-enforced debate limits
+    agent_max_model_calls: int = Field(default=6, ge=1, le=20)
+    agent_max_tool_calls: int = Field(default=8, ge=1, le=30)
+    agent_max_tokens: int = Field(default=16000, ge=256, le=200000)
+    agent_max_concurrency: int = Field(default=4, ge=1, le=16)
+    min_agents: int = Field(default=2, ge=2, le=8)
+    max_agents: int = Field(default=8, ge=2, le=16)
+    max_rounds: int = Field(default=5, ge=1, le=10)
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _normalize_log_level(cls, value: Any) -> Any:
@@ -106,6 +125,34 @@ class Settings(BaseSettings):
                 "Wildcard '*' in CORS_ORIGINS is disallowed when credentials are enabled."
             )
         return value
+
+    @field_validator("groq_api_key", "gemini_api_key", mode="before")
+    @classmethod
+    def _empty_secret_to_none(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        if isinstance(value, SecretStr) and not value.get_secret_value().strip():
+            return None
+        return value
+
+    @field_validator("llm_fallback_provider", "llm_fallback_model_id", mode="before")
+    @classmethod
+    def _empty_optional_str_to_none(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @property
+    def has_groq_credentials(self) -> bool:
+        """Return True when a non-empty Groq API key is configured."""
+        return self.groq_api_key is not None and bool(self.groq_api_key.get_secret_value().strip())
+
+    @property
+    def has_gemini_credentials(self) -> bool:
+        """Return True when a non-empty Gemini API key is configured."""
+        return self.gemini_api_key is not None and bool(
+            self.gemini_api_key.get_secret_value().strip()
+        )
 
     @property
     def safe_mongodb_target(self) -> str:
