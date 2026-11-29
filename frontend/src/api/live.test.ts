@@ -1,0 +1,262 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyEvent, compareCursor, fromSnapshot, parseEvent, terminal } from './live';
+import { MutationKeys } from './client';
+import {
+  buildAgentConfigs,
+  buildDebateInput,
+  buildJudgeWeights,
+  projectLiveDebateToSimulation,
+  visualGridToWireGrid,
+  wireGridToVisualGrid,
+} from './mappers';
+import type { Snapshot, WireEvent } from './types';
+
+const snapshot: Snapshot = {
+  sessionId: 'run',
+  environmentRevision: 1,
+  status: 'RUNNING',
+  stateVersion: 2,
+  cursor: '99-9',
+  source: 'redis',
+  attempt: 1,
+};
+
+const event: WireEvent = {
+  v: 1,
+  eventId: 'event',
+  sessionId: 'run',
+  attempt: 1,
+  environmentRevision: 1,
+  type: 'path.generated',
+  timestamp: '2026-11-29T00:00:00Z',
+  round: 1,
+  agentId: 'alpha',
+  payload: {
+    candidateId: 'c1',
+    revision: 1,
+    status: 'found',
+    path: [{ row: 0, col: 1 }],
+  },
+};
+
+test('Redis cursor compares numeric components without floating point precision loss', () => {
+  assert.equal(compareCursor('100-0', '99-99'), 1);
+  assert.equal(compareCursor('100-10', '100-9'), 1);
+  assert.equal(compareCursor('9007199254740993-0', '9007199254740992-0'), 1);
+  assert.throws(() => compareCursor('bad', '1-0'));
+});
+
+test('validation rejects corrupt JSON, unsupported versions and missing canonical payload fields', () => {
+  assert.equal(parseEvent(JSON.stringify(event)).type, event.type);
+  assert.throws(() => parseEvent('{'));
+  assert.throws(() => parseEvent(JSON.stringify({ ...event, v: 2 })));
+  assert.throws(() => parseEvent(JSON.stringify({ ...event, payload: {} })));
+});
+
+test('logical IDs deduplicate across new stream IDs; late events cannot roll back projection', () => {
+  const first = applyEvent(fromSnapshot(snapshot), event, '100-0', 'debates');
+  assert.equal(first.candidates.c1.path?.[0].col, 1);
+  assert.equal(applyEvent(first, event, '100-1', 'debates'), first);
+  assert.equal(applyEvent(first, { ...event, eventId: 'old' }, '99-10', 'debates'), first);
+});
+
+test('scope guards and benchmark child events', () => {
+  for (const mutation of [{ sessionId: 'foreign' }, { attempt: 2 }, { environmentRevision: 2 }]) {
+    assert.throws(() => applyEvent(fromSnapshot(snapshot), { ...event, ...mutation }, '100-0', 'debates'));
+  }
+  const result = applyEvent(fromSnapshot(snapshot), { ...event, sessionId: 'trial-child' }, '100-0', 'benchmarks');
+  assert.equal(result.events.length, 1);
+  assert.equal(Object.keys(result.candidates).length, 0);
+});
+
+test('verified metrics merge with original paths; terminal means committed', () => {
+  const first = applyEvent(fromSnapshot(snapshot), event, '100-0', 'debates');
+  const verified = applyEvent(
+    first,
+    { ...event, eventId: 'verify', type: 'path.verified', payload: { candidateId: 'c1', evidenceId: 'ev1', valid: false } },
+    '100-1',
+    'debates'
+  );
+  assert.equal(verified.candidates.c1.path?.length, 1);
+  assert.equal(verified.candidates.c1.valid, false);
+  const done = applyEvent(
+    verified,
+    { ...event, eventId: 'done', type: 'debate.failed', payload: { status: 'FAILED', stateVersion: 7 } },
+    '100-2',
+    'debates'
+  );
+  assert.equal(done.snapshot.archiveStatus, 'COMMITTED');
+  assert.ok(terminal(done.snapshot.status));
+  assert.ok(!terminal('ARCHIVE_PENDING'));
+});
+
+test('bounded live transcript preserves logical deduplication', () => {
+  let p = fromSnapshot(snapshot);
+  for (let i = 0; i < 450; i++) {
+    p = applyEvent(p, { ...event, eventId: `e${i}` }, `100-${i}`, 'debates');
+  }
+  assert.equal(p.events.length, 400);
+  assert.equal(p.seen.size, 450);
+});
+
+test('mutation keys survive retries for identical payloads only', () => {
+  const keys = new MutationKeys();
+  const first = keys.key('/debates', { title: 'one' });
+  assert.equal(keys.key('/debates', { title: 'one' }), first);
+  assert.notEqual(keys.key('/debates', { title: 'two' }), first);
+  keys.done('/debates', { title: 'one' });
+  assert.notEqual(keys.key('/debates', { title: 'one' }), first);
+});
+
+test('non-square canonical grid round-trips row/col obstacles and preserves non-blocked terrain', () => {
+  const wire = {
+    rows: 3,
+    cols: 7,
+    start: { row: 1, col: 0 },
+    goal: { row: 1, col: 6 },
+    cells: [
+      { point: { row: 2, col: 5 }, blocked: true },
+      { point: { row: 0, col: 3 }, blocked: false, terrainCost: 3, energyCost: 2, riskScore: 0.4 },
+    ],
+  };
+  const visual = wireGridToVisualGrid(wire);
+  assert.equal(visual.obstacles[2][5], true);
+  assert.equal(visual.obstacles[0][3], false);
+  assert.equal(visual.goal.col, 6);
+
+  const rebuilt = visualGridToWireGrid(visual, wire.cells);
+  const terrain = rebuilt.cells?.find((c) => c.point.row === 0 && c.point.col === 3);
+  assert.equal(terrain?.terrainCost, 3);
+  assert.equal(terrain?.energyCost, 2);
+});
+
+test('buildJudgeWeights always sums to 1.0 and buildDebateInput preserves budgets and agent count', () => {
+  for (const eff of [10, 25, 50, 75, 90]) {
+    const w = buildJudgeWeights(eff);
+    const total =
+      (w.distanceM ?? 0) +
+      (w.travelTimeS ?? 0) +
+      (w.turns ?? 0) +
+      (w.energy ?? 0) +
+      (w.minClearanceM ?? 0) +
+      (w.computeMs ?? 0);
+    assert.ok(Math.abs(total - 1.0) < 1e-3, `Expected weights sum ~1.0, got ${total}`);
+  }
+
+  const agents = buildAgentConfigs(4);
+  assert.equal(agents.length, 4);
+  const input = buildDebateInput({
+    title: 'Test sector',
+    grid: {
+      rows: 5,
+      cols: 5,
+      start: { row: 0, col: 0 },
+      goal: { row: 4, col: 4 },
+      obstacles: Array.from({ length: 5 }, () => Array(5).fill(false)),
+    },
+    priorities: { efficiencyWeight: 45, minClearanceTarget: 1, maxDebateRounds: 3 },
+    participantCount: 4,
+  });
+  assert.equal(input.agents.length, 4);
+  assert.equal(input.budgets?.maxRounds, 3);
+  assert.equal(input.budgets?.requireRebuttalRound, true);
+});
+
+test('projectLiveDebateToSimulation projects live candidates and verdict events', () => {
+  const agents = buildAgentConfigs(2);
+  const grid = {
+    rows: 3,
+    cols: 3,
+    start: { row: 0, col: 0 },
+    goal: { row: 0, col: 2 },
+    obstacles: Array.from({ length: 3 }, () => Array(3).fill(false)),
+  };
+  let p = fromSnapshot({ ...snapshot, status: 'RUNNING' });
+  p = applyEvent(
+    p,
+    {
+      ...event,
+      eventId: 'ev-eff',
+      agentId: 'agent_efficiency',
+      payload: {
+        candidateId: 'cand-eff',
+        revision: 1,
+        status: 'found',
+        path: [{ row: 0, col: 0 }, { row: 0, col: 1 }, { row: 0, col: 2 }],
+      },
+    },
+    '100-0',
+    'debates'
+  );
+  p = applyEvent(
+    p,
+    {
+      ...event,
+      eventId: 'ev-ver',
+      agentId: 'agent_efficiency',
+      type: 'path.verified',
+      payload: {
+        candidateId: 'cand-eff',
+        evidenceId: 'ev1',
+        valid: true,
+        metrics: {
+          distanceM: 2,
+          turns: 0,
+          travelTimeS: 2,
+          energy: 2,
+          minClearanceM: 1,
+          objectiveCost: 2,
+          nodesExpanded: 4,
+          computeMs: 0.4,
+        },
+      },
+    },
+    '100-1',
+    'debates'
+  );
+  p = applyEvent(
+    p,
+    {
+      ...event,
+      eventId: 'ev-judge',
+      agentId: null,
+      type: 'judge.verdict',
+      payload: {
+        outcome: 'selected',
+        selectedCandidateId: 'cand-eff',
+        rationale: 'Shortest collision-free route.',
+        rankedCandidates: [
+          {
+            agentId: 'agent_efficiency',
+            candidateId: 'cand-eff',
+            rank: 1,
+            revision: 1,
+            totalScore: 92.4,
+            verifiedDistanceM: 2,
+            verifiedClearanceM: 1,
+            policyVersion: '1.0.0',
+            tieBreakPolicy: 'clearance_then_distance_then_id',
+            metrics: {},
+          },
+        ],
+      },
+    },
+    '100-2',
+    'debates'
+  );
+
+  const sim = projectLiveDebateToSimulation({
+    projection: p,
+    grid,
+    priorities: { efficiencyWeight: 50, minClearanceTarget: 1, maxDebateRounds: 2 },
+    participantCount: 2,
+    agents,
+  });
+
+  assert.equal(sim.mode, 'live_debate');
+  assert.equal(sim.efficiencyInitial.id, 'cand-eff');
+  assert.equal(sim.verdict.feasible, true);
+  assert.equal(sim.verdict.selectedProposalId, 'cand-eff');
+  assert.equal(sim.selectedProposal?.metrics?.distance, 2);
+});

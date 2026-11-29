@@ -170,8 +170,12 @@ export interface BaselineComparison {
 
 export interface SimulationResult {
   runId: string;
-  /** Local deterministic planner demonstration, not an LLM run. */
-  mode?: 'algorithm_demo';
+  /** Execution origin: local algorithm demo, Python backend navigation preview, or live LangGraph AI debate. */
+  mode?: 'algorithm_demo' | 'server_preview' | 'live_debate';
+  serverSessionId?: string;
+  serverStatus?: string;
+  serverError?: string | null;
+  stopReason?: string | null;
   participantCount?: number;
   gridSnapshot: GridConfig;
   priorities: MissionPriorities;
@@ -212,4 +216,10 @@ export interface MissionRecord {
   multiAgentLatencyMs: number;
   baselineLatencyMs: number;
   simulation: SimulationResult;
+  serverSessionId?: string;
+  serverStatus?: string;
+  metadataVersion?: number;
+  archiveStatus?: string;
+  parentSessionId?: string | null;
+  outcomeTag?: string | null;
 }
