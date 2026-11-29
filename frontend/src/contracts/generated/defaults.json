@@ -1,0 +1,163 @@
+{
+  "agents": [
+    {
+      "agentId": "agent_efficiency",
+      "allowedPlanners": [
+        "astar",
+        "dijkstra",
+        "weighted_astar"
+      ],
+      "color": "#06b6d4",
+      "defaultPlanner": "astar",
+      "modelProfile": {
+        "fallbackModelId": "gemini-2.5-flash",
+        "fallbackProvider": "gemini",
+        "maxOutputTokens": 2048,
+        "modelId": "openai/gpt-oss-120b",
+        "provider": "groq",
+        "temperature": 0.1,
+        "timeoutS": 30
+      },
+      "name": "Efficiency Agent",
+      "objective": "shortest_path",
+      "objectiveParams": {},
+      "plannerParams": {},
+      "roleDescription": "",
+      "schemaVersion": 1
+    },
+    {
+      "agentId": "agent_safety",
+      "allowedPlanners": [
+        "risk_astar",
+        "multiobj_astar",
+        "dijkstra"
+      ],
+      "color": "#10b981",
+      "defaultPlanner": "risk_astar",
+      "modelProfile": {
+        "fallbackModelId": "gemini-2.5-flash",
+        "fallbackProvider": "gemini",
+        "maxOutputTokens": 2048,
+        "modelId": "openai/gpt-oss-120b",
+        "provider": "groq",
+        "temperature": 0.1,
+        "timeoutS": 30
+      },
+      "name": "Safety Agent",
+      "objective": "safety",
+      "objectiveParams": {},
+      "plannerParams": {},
+      "roleDescription": "",
+      "schemaVersion": 1
+    }
+  ],
+  "budgets": {
+    "allowSingleAgentMode": false,
+    "maxAgentModelCalls": 15,
+    "maxAgentRefinements": 2,
+    "maxAgentToolCalls": 30,
+    "maxAgents": 8,
+    "maxConcurrentAgents": 4,
+    "maxDurationS": 180,
+    "maxJudgeCalls": 2,
+    "maxProviderRetries": 2,
+    "maxRefinementAttempts": 6,
+    "maxRounds": 3,
+    "maxTotalModelCalls": 60,
+    "maxTotalToolCalls": 120,
+    "minAgents": 2,
+    "minImprovementScoreDelta": 0.5,
+    "perCallTimeoutS": 30,
+    "requireRebuttalRound": true
+  },
+  "environment": {
+    "grid": {
+      "cellSizeM": 1,
+      "cells": [
+        {
+          "blocked": true,
+          "energyCost": 1,
+          "point": {
+            "col": 4,
+            "row": 2
+          },
+          "riskScore": 0,
+          "terrainCost": 1
+        },
+        {
+          "blocked": true,
+          "energyCost": 1,
+          "point": {
+            "col": 4,
+            "row": 3
+          },
+          "riskScore": 0,
+          "terrainCost": 1
+        },
+        {
+          "blocked": true,
+          "energyCost": 1,
+          "point": {
+            "col": 4,
+            "row": 4
+          },
+          "riskScore": 0,
+          "terrainCost": 1
+        }
+      ],
+      "cols": 9,
+      "goal": {
+        "col": 8,
+        "row": 3
+      },
+      "movementMode": "four",
+      "rows": 7,
+      "start": {
+        "col": 0,
+        "row": 3
+      }
+    },
+    "mission": {
+      "allowedMovement": "four",
+      "environmentRevision": 1,
+      "maxSearchExpansions": 50000,
+      "minClearanceM": 0,
+      "missionProfile": "standard",
+      "notes": "",
+      "requireCheckpoints": true,
+      "robotRadiusM": 0,
+      "robotSpeedMps": 1,
+      "schemaVersion": 1,
+      "turnDelayS": 0
+    }
+  },
+  "judge": {
+    "allowReadOnlyVerification": false,
+    "anchors": {},
+    "criteriaVersion": "1.0.0",
+    "maxJudgeCalls": 2,
+    "modelProfile": {
+      "fallbackModelId": "gemini-2.5-flash",
+      "fallbackProvider": "gemini",
+      "maxOutputTokens": 2048,
+      "modelId": "openai/gpt-oss-120b",
+      "provider": "groq",
+      "temperature": 0.1,
+      "timeoutS": 30
+    },
+    "neutralZeroRangeUtility": 0.5,
+    "preset": "balanced",
+    "schemaVersion": 1,
+    "scoreTolerance": 2,
+    "tieBreakPolicy": "clearance_then_distance_then_id",
+    "weights": {
+      "computeMs": 0.05,
+      "distanceM": 0.2,
+      "energy": 0.15,
+      "minClearanceM": 0.2,
+      "travelTimeS": 0.25,
+      "turns": 0.15
+    }
+  },
+  "title": "Warehouse aisle"
+}

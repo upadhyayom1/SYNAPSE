@@ -1,0 +1,1525 @@
+{
+  "$defs": {
+    "AlternativeSummary": {
+      "additionalProperties": false,
+      "description": "Judge explanation for why a competing candidate was not chosen.",
+      "properties": {
+        "candidateId": {
+          "minLength": 1,
+          "title": "Candidateid",
+          "type": "string"
+        },
+        "reason": {
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "candidateId",
+        "reason"
+      ],
+      "title": "AlternativeSummary",
+      "type": "object"
+    },
+    "CandidateScoreBreakdown": {
+      "additionalProperties": false,
+      "description": "Complete deterministic scoring record for one eligible candidate.",
+      "properties": {
+        "agentId": {
+          "minLength": 1,
+          "title": "Agentid",
+          "type": "string"
+        },
+        "candidateId": {
+          "minLength": 1,
+          "title": "Candidateid",
+          "type": "string"
+        },
+        "metrics": {
+          "additionalProperties": {
+            "$ref": "#/$defs/MetricScoreDetail"
+          },
+          "title": "Metrics",
+          "type": "object"
+        },
+        "policyVersion": {
+          "minLength": 1,
+          "title": "Policyversion",
+          "type": "string"
+        },
+        "rank": {
+          "minimum": 1,
+          "title": "Rank",
+          "type": "integer"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "tieBreakPolicy": {
+          "$ref": "#/$defs/TieBreakPolicy"
+        },
+        "totalScore": {
+          "title": "Totalscore",
+          "type": "number"
+        },
+        "verifiedClearanceM": {
+          "title": "Verifiedclearancem",
+          "type": "number"
+        },
+        "verifiedDistanceM": {
+          "title": "Verifieddistancem",
+          "type": "number"
+        }
+      },
+      "required": [
+        "candidateId",
+        "agentId",
+        "revision",
+        "rank",
+        "totalScore",
+        "metrics",
+        "policyVersion",
+        "tieBreakPolicy",
+        "verifiedClearanceM",
+        "verifiedDistanceM"
+      ],
+      "title": "CandidateScoreBreakdown",
+      "type": "object"
+    },
+    "DebateEvent": {
+      "additionalProperties": false,
+      "description": "Canonical transport-independent execution event envelope.",
+      "properties": {
+        "agentId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agentid"
+        },
+        "attempt": {
+          "minimum": 1,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "environmentRevision": {
+          "minimum": 1,
+          "title": "Environmentrevision",
+          "type": "integer"
+        },
+        "eventId": {
+          "minLength": 1,
+          "title": "Eventid",
+          "type": "string"
+        },
+        "payload": {
+          "additionalProperties": true,
+          "title": "Payload",
+          "type": "object"
+        },
+        "round": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Round",
+          "type": "integer"
+        },
+        "sessionId": {
+          "minLength": 1,
+          "title": "Sessionid",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "type": {
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        },
+        "v": {
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "eventId",
+        "sessionId",
+        "attempt",
+        "environmentRevision",
+        "type",
+        "timestamp",
+        "round",
+        "agentId",
+        "payload"
+      ],
+      "title": "DebateEvent",
+      "type": "object"
+    },
+    "DebatePhase": {
+      "description": "Five execution phases supported by the reusable agent runtime.",
+      "enum": [
+        "proposal",
+        "argument",
+        "challenge",
+        "rebuttal",
+        "refinement"
+      ],
+      "title": "DebatePhase",
+      "type": "string"
+    },
+    "ExcludedCandidate": {
+      "additionalProperties": false,
+      "description": "Candidate excluded prior to scoring alongside all failure reasons.",
+      "properties": {
+        "agentId": {
+          "minLength": 1,
+          "title": "Agentid",
+          "type": "string"
+        },
+        "candidateId": {
+          "minLength": 1,
+          "title": "Candidateid",
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "$ref": "#/$defs/ExclusionReason"
+          },
+          "minItems": 1,
+          "title": "Reasons",
+          "type": "array"
+        },
+        "revision": {
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "candidateId",
+        "agentId",
+        "revision",
+        "reasons"
+      ],
+      "title": "ExcludedCandidate",
+      "type": "object"
+    },
+    "ExclusionReason": {
+      "additionalProperties": false,
+      "description": "Typed reason a candidate failed deterministic eligibility checks.",
+      "properties": {
+        "code": {
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": true,
+          "title": "Details",
+          "type": "object"
+        },
+        "message": {
+          "minLength": 1,
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "ExclusionReason",
+      "type": "object"
+    },
+    "JudgeDecisionOutcome": {
+      "description": "Typed outcome of the evaluation and judging stage.",
+      "enum": [
+        "selected",
+        "selected_with_fallback",
+        "no_feasible_candidate",
+        "search_limit",
+        "proven_infeasible",
+        "invalid_candidates",
+        "execution_failure"
+      ],
+      "title": "JudgeDecisionOutcome",
+      "type": "string"
+    },
+    "JudgeVerdict": {
+      "additionalProperties": false,
+      "description": "Validated final decision record produced by the judging subsystem.",
+      "properties": {
+        "anchors": {
+          "additionalProperties": {
+            "$ref": "#/$defs/MetricAnchor"
+          },
+          "title": "Anchors",
+          "type": "object"
+        },
+        "constraintSatisfactionSummary": {
+          "default": "",
+          "title": "Constraintsatisfactionsummary",
+          "type": "string"
+        },
+        "criteriaVersion": {
+          "minLength": 1,
+          "title": "Criteriaversion",
+          "type": "string"
+        },
+        "debateInfluenceSummary": {
+          "default": "",
+          "title": "Debateinfluencesummary",
+          "type": "string"
+        },
+        "debateInfluencedOutcome": {
+          "default": false,
+          "title": "Debateinfluencedoutcome",
+          "type": "boolean"
+        },
+        "degradedAiJudgment": {
+          "default": false,
+          "title": "Degradedaijudgment",
+          "type": "boolean"
+        },
+        "environmentRevision": {
+          "minimum": 1,
+          "title": "Environmentrevision",
+          "type": "integer"
+        },
+        "evidenceIds": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidenceids",
+          "type": "array"
+        },
+        "excludedCandidates": {
+          "items": {
+            "$ref": "#/$defs/ExcludedCandidate"
+          },
+          "title": "Excludedcandidates",
+          "type": "array"
+        },
+        "fallbackReason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fallbackreason"
+        },
+        "fallbackUsed": {
+          "default": false,
+          "title": "Fallbackused",
+          "type": "boolean"
+        },
+        "judgeUsage": {
+          "$ref": "#/$defs/UsageMetrics"
+        },
+        "keyTradeOffs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Keytradeoffs",
+          "type": "array"
+        },
+        "manualOverride": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Manualoverride"
+        },
+        "normalizedWeights": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Normalizedweights",
+          "type": "object"
+        },
+        "outcome": {
+          "$ref": "#/$defs/JudgeDecisionOutcome"
+        },
+        "rankedCandidates": {
+          "items": {
+            "$ref": "#/$defs/CandidateScoreBreakdown"
+          },
+          "title": "Rankedcandidates",
+          "type": "array"
+        },
+        "rationale": {
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "rejectedAlternatives": {
+          "items": {
+            "$ref": "#/$defs/AlternativeSummary"
+          },
+          "title": "Rejectedalternatives",
+          "type": "array"
+        },
+        "repairAttempted": {
+          "default": false,
+          "title": "Repairattempted",
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "default": 1,
+          "title": "Schemaversion",
+          "type": "integer"
+        },
+        "scoreTolerance": {
+          "title": "Scoretolerance",
+          "type": "number"
+        },
+        "selectedCandidateId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Selectedcandidateid"
+        },
+        "selectionPolicyUsed": {
+          "default": "ai_judge_validated",
+          "minLength": 1,
+          "title": "Selectionpolicyused",
+          "type": "string"
+        },
+        "tieBreakPolicy": {
+          "$ref": "#/$defs/TieBreakPolicy"
+        },
+        "validationErrors": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Validationerrors",
+          "type": "array"
+        },
+        "weights": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Weights",
+          "type": "object"
+        }
+      },
+      "required": [
+        "outcome",
+        "rationale",
+        "criteriaVersion",
+        "weights",
+        "normalizedWeights",
+        "anchors",
+        "scoreTolerance",
+        "tieBreakPolicy",
+        "environmentRevision"
+      ],
+      "title": "JudgeVerdict",
+      "type": "object"
+    },
+    "MetricAnchor": {
+      "additionalProperties": false,
+      "description": "Fixed scenario-level normalization bounds [lower, upper].",
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/MetricDirection"
+        },
+        "lower": {
+          "title": "Lower",
+          "type": "number"
+        },
+        "metricKey": {
+          "minLength": 1,
+          "title": "Metrickey",
+          "type": "string"
+        },
+        "unit": {
+          "default": "",
+          "title": "Unit",
+          "type": "string"
+        },
+        "upper": {
+          "title": "Upper",
+          "type": "number"
+        }
+      },
+      "required": [
+        "metricKey",
+        "lower",
+        "upper",
+        "direction"
+      ],
+      "title": "MetricAnchor",
+      "type": "object"
+    },
+    "MetricDirection": {
+      "description": "Optimization direction for normalized scoring utilities.",
+      "enum": [
+        "lower_is_better",
+        "higher_is_better"
+      ],
+      "title": "MetricDirection",
+      "type": "string"
+    },
+    "MetricScoreDetail": {
+      "additionalProperties": false,
+      "description": "Transparent per-metric normalization and weighted score contribution.",
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/MetricDirection"
+        },
+        "lowerAnchor": {
+          "title": "Loweranchor",
+          "type": "number"
+        },
+        "metricKey": {
+          "minLength": 1,
+          "title": "Metrickey",
+          "type": "string"
+        },
+        "normalizedWeight": {
+          "title": "Normalizedweight",
+          "type": "number"
+        },
+        "originalWeight": {
+          "title": "Originalweight",
+          "type": "number"
+        },
+        "rawValue": {
+          "title": "Rawvalue",
+          "type": "number"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "upperAnchor": {
+          "title": "Upperanchor",
+          "type": "number"
+        },
+        "utility": {
+          "title": "Utility",
+          "type": "number"
+        },
+        "weightedContribution": {
+          "title": "Weightedcontribution",
+          "type": "number"
+        }
+      },
+      "required": [
+        "metricKey",
+        "rawValue",
+        "unit",
+        "direction",
+        "lowerAnchor",
+        "upperAnchor",
+        "utility",
+        "originalWeight",
+        "normalizedWeight",
+        "weightedContribution"
+      ],
+      "title": "MetricScoreDetail",
+      "type": "object"
+    },
+    "TieBreakPolicy": {
+      "description": "Deterministic tie-break order when candidate scores are tied.",
+      "enum": [
+        "clearance_then_distance_then_id",
+        "distance_then_clearance_then_id"
+      ],
+      "title": "TieBreakPolicy",
+      "type": "string"
+    },
+    "ToolCallRecord": {
+      "additionalProperties": false,
+      "description": "Auditable record of a single tool invocation inside an agent runtime turn.",
+      "properties": {
+        "candidateId": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidateid"
+        },
+        "durationMs": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Durationms",
+          "type": "number"
+        },
+        "errorCode": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Errorcode"
+        },
+        "evidenceId": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evidenceid"
+        },
+        "outputSummary": {
+          "default": "",
+          "maxLength": 512,
+          "title": "Outputsummary",
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/DebatePhase"
+        },
+        "sanitizedArgs": {
+          "additionalProperties": true,
+          "title": "Sanitizedargs",
+          "type": "object"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "rejected",
+            "error",
+            "duplicate_skipped"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "toolCallId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Toolcallid",
+          "type": "string"
+        },
+        "toolName": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Toolname",
+          "type": "string"
+        }
+      },
+      "required": [
+        "toolCallId",
+        "toolName",
+        "phase",
+        "status"
+      ],
+      "title": "ToolCallRecord",
+      "type": "object"
+    },
+    "UsageMetrics": {
+      "additionalProperties": false,
+      "description": "Observed model and tool usage recorded for a single agent invocation.",
+      "properties": {
+        "actualModelId": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actualmodelid"
+        },
+        "actualProvider": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actualprovider"
+        },
+        "fallbackReason": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fallbackreason"
+        },
+        "fallbackUsed": {
+          "default": false,
+          "title": "Fallbackused",
+          "type": "boolean"
+        },
+        "inputTokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inputtokens"
+        },
+        "latencyMs": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Latencyms",
+          "type": "number"
+        },
+        "modelCalls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Modelcalls",
+          "type": "integer"
+        },
+        "outputTokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outputtokens"
+        },
+        "repairAttempts": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Repairattempts",
+          "type": "integer"
+        },
+        "toolCalls": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Toolcalls",
+          "type": "integer"
+        },
+        "totalTokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Totaltokens"
+        }
+      },
+      "title": "UsageMetrics",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "agent.failed"
+        }
+      },
+      "title": "agent.failed"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "agent.started"
+        }
+      },
+      "title": "agent.started"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "archive.finalizing"
+        }
+      },
+      "title": "archive.finalizing"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "archive.pending"
+        }
+      },
+      "title": "archive.pending"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "argument.completed"
+        }
+      },
+      "title": "argument.completed"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "benchmark.cancelled"
+        }
+      },
+      "title": "benchmark.cancelled"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "benchmark.completed"
+        }
+      },
+      "title": "benchmark.completed"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "benchmark.failed"
+        }
+      },
+      "title": "benchmark.failed"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "challenge.created"
+        }
+      },
+      "title": "challenge.created"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "debate.cancelled"
+        }
+      },
+      "title": "debate.cancelled"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "debate.completed"
+        }
+      },
+      "title": "debate.completed"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "debate.failed"
+        }
+      },
+      "title": "debate.failed"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "debate.initialized"
+        }
+      },
+      "title": "debate.initialized"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "debate.paused"
+        }
+      },
+      "title": "debate.paused"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "debate.resumed"
+        }
+      },
+      "title": "debate.resumed"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "debate.started"
+        }
+      },
+      "title": "debate.started"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "execution.cancellation_detected"
+        }
+      },
+      "title": "execution.cancellation_detected"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "execution.claimed"
+        }
+      },
+      "title": "execution.claimed"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "execution.command_accepted"
+        }
+      },
+      "title": "execution.command_accepted"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "execution.failed"
+        }
+      },
+      "title": "execution.failed"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "execution.paused"
+        }
+      },
+      "title": "execution.paused"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "execution.recovered_incomplete"
+        }
+      },
+      "title": "execution.recovered_incomplete"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "intervention.received"
+        }
+      },
+      "title": "intervention.received"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "intervention.resolved"
+        }
+      },
+      "title": "intervention.resolved"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "judge.started"
+        }
+      },
+      "title": "judge.started"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "$ref": "#/$defs/JudgeVerdict"
+        },
+        "type": {
+          "const": "judge.verdict"
+        }
+      },
+      "title": "judge.verdict"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "candidateId": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "candidateId",
+            "revision",
+            "status"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "path.generated"
+        }
+      },
+      "title": "path.generated"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "candidateId": {
+              "type": "string"
+            },
+            "evidenceId": {
+              "type": "string"
+            },
+            "valid": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "candidateId",
+            "evidenceId",
+            "valid"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "path.verified"
+        }
+      },
+      "title": "path.verified"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "candidateId": {
+              "type": "string"
+            },
+            "objective": {
+              "type": "string"
+            },
+            "proposalId": {
+              "type": "string"
+            },
+            "strategySummary": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "candidateId",
+            "objective",
+            "proposalId",
+            "strategySummary"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "proposal.received"
+        }
+      },
+      "title": "proposal.received"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "proposal.revised"
+        }
+      },
+      "title": "proposal.revised"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "rebuttal.completed"
+        }
+      },
+      "title": "rebuttal.completed"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "round.completed"
+        }
+      },
+      "title": "round.completed"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "round.started"
+        }
+      },
+      "title": "round.started"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "stateVersion": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "stateVersion"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "session.created"
+        }
+      },
+      "title": "session.created"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "properties": {
+            "phase": {
+              "type": "string"
+            },
+            "toolCallId": {
+              "type": "string"
+            },
+            "toolName": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "phase",
+            "toolCallId",
+            "toolName"
+          ],
+          "type": "object"
+        },
+        "type": {
+          "const": "tool.called"
+        }
+      },
+      "title": "tool.called"
+    },
+    {
+      "allOf": [
+        {
+          "$ref": "#/$defs/DebateEvent"
+        }
+      ],
+      "properties": {
+        "payload": {
+          "$ref": "#/$defs/ToolCallRecord"
+        },
+        "type": {
+          "const": "tool.completed"
+        }
+      },
+      "title": "tool.completed"
+    }
+  ],
+  "title": "RoboDebate SSE event v1"
+}

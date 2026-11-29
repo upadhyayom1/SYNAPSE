@@ -12,6 +12,7 @@ from app.auth.accounts import Owner
 from app.persistence.live import LiveStore
 from app.repositories.platform import missing
 from app.schemas.common import GridPoint, ObjectiveType, PlannerType, RoboBaseModel
+from app.schemas.judge import JudgeWeights, MissionPreset
 from app.schemas.navigation import (
     EnvironmentSummary,
     EvaluatePathRequest,
@@ -108,6 +109,9 @@ class Capabilities(RoboBaseModel):
     max_active_benchmarks: int
     max_grid_dimension: int = 60
     features: list[str]
+    judge_presets: dict[MissionPreset, JudgeWeights] = Field(default_factory=dict)
+    navigation_features: list[str] = Field(default_factory=list)
+    min_agents: int = 2
 
 
 @router.get("/capabilities")
@@ -116,6 +120,9 @@ async def capabilities(owner: Owner, cache: Cache, settings: Config) -> Capabili
     kinds = ("debate", "benchmark")
     health = await cache.mget(*(store.health(kind) for kind in kinds))
     return Capabilities(
+        judge_presets={preset: JudgeWeights.for_preset(preset) for preset in MissionPreset},
+        navigation_features=["pointRobot", "fourWay", "eightWay", "weightedTerrain"],
+        min_agents=settings.min_agents,
         models=[
             ModelCapability(
                 provider=provider, model_id=model, configured=ready_provider(settings, provider)

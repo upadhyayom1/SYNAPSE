@@ -1272,6 +1272,16 @@
             "title": "Features",
             "type": "array"
           },
+          "judgePresets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JudgeWeights"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/MissionPreset"
+            },
+            "title": "Judgepresets",
+            "type": "object"
+          },
           "maxActiveBenchmarks": {
             "title": "Maxactivebenchmarks",
             "type": "integer"
@@ -1293,11 +1303,23 @@
             "title": "Maxrounds",
             "type": "integer"
           },
+          "minAgents": {
+            "default": 2,
+            "title": "Minagents",
+            "type": "integer"
+          },
           "models": {
             "items": {
               "$ref": "#/components/schemas/ModelCapability"
             },
             "title": "Models",
+            "type": "array"
+          },
+          "navigationFeatures": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Navigationfeatures",
             "type": "array"
           },
           "objectives": {
