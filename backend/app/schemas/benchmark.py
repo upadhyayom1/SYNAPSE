@@ -9,10 +9,10 @@ from typing import Any
 from pydantic import Field, model_validator
 
 from app.schemas.agent import AgentConfig
-from app.schemas.common import CamelModel, utc_now
-from app.schemas.debate import ExecutionBudgets, ExecutionStatus, StopReason
+from app.schemas.common import RoboBaseModel, utc_now
 from app.schemas.judge import JudgeConfig, JudgeDecisionOutcome
-from app.schemas.navigation import Environment, MissionConfig, RobotConfig
+from app.schemas.navigation import EnvironmentSummary, MissionConstraints
+from app.schemas.orchestration import DebateStatus, ExecutionBudgets, StopReason
 
 
 class BenchmarkMode(StrEnum):
@@ -30,15 +30,14 @@ class BenchmarkBudgetPolicy(StrEnum):
     MATCHED_BUDGET = "matched_budget"
 
 
-class BenchmarkScenario(CamelModel):
+class BenchmarkScenario(RoboBaseModel):
     """Single scenario specification evaluated across comparable benchmark arms."""
 
     scenario_id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     description: str = ""
-    environment: Environment
-    robot: RobotConfig
-    mission: MissionConfig
+    environment_summary: EnvironmentSummary
+    mission_constraints: MissionConstraints
     agents: list[AgentConfig] = Field(min_length=2, max_length=8)
     single_agent: AgentConfig | None = None
     judge: JudgeConfig = Field(default_factory=JudgeConfig)
@@ -47,10 +46,13 @@ class BenchmarkScenario(CamelModel):
 
     @model_validator(mode="after")
     def _validate_scenario(self) -> BenchmarkScenario:
-        if self.mission.environment_revision != self.environment.revision:
+        if (
+            self.mission_constraints.environment_revision
+            != self.environment_summary.environment_revision
+        ):
             raise ValueError(
-                f"Scenario '{self.scenario_id}': mission.environment_revision "
-                "must match environment.revision."
+                f"Scenario '{self.scenario_id}': mission_constraints.environment_revision "
+                "must match environment_summary.environment_revision."
             )
         ids = [a.agent_id for a in self.agents]
         if len(set(ids)) != len(ids):
@@ -58,7 +60,7 @@ class BenchmarkScenario(CamelModel):
         return self
 
 
-class BenchmarkConfig(CamelModel):
+class BenchmarkConfig(RoboBaseModel):
     """Top-level configuration for a multi-arm RoboDebate benchmark experiment."""
 
     schema_version: int = 1
@@ -79,7 +81,7 @@ class BenchmarkConfig(CamelModel):
     is_synthetic_fixture: bool = False
 
 
-class BenchmarkRunRecord(CamelModel):
+class BenchmarkRunRecord(RoboBaseModel):
     """Actual recorded metrics and outcome for one benchmark arm execution."""
 
     run_id: str = Field(min_length=1)
@@ -89,7 +91,7 @@ class BenchmarkRunRecord(CamelModel):
     seed: int | None = None
     is_baseline: bool
     session_id: str = Field(min_length=1)
-    status: ExecutionStatus
+    status: DebateStatus
     verdict_outcome: JudgeDecisionOutcome | None = None
     stop_reason: StopReason
     is_degraded: bool = False
@@ -118,7 +120,7 @@ class BenchmarkRunRecord(CamelModel):
     error_message: str | None = None
 
 
-class MetricSummaryStats(CamelModel):
+class MetricSummaryStats(RoboBaseModel):
     """Descriptive statistics over actual observed non-missing run metrics."""
 
     count: int = Field(ge=0)
@@ -129,7 +131,7 @@ class MetricSummaryStats(CamelModel):
     maximum: float | None = None
 
 
-class ModeAggregateStats(CamelModel):
+class ModeAggregateStats(RoboBaseModel):
     """Aggregate metrics across all runs (including failed runs) for one mode."""
 
     mode: BenchmarkMode
@@ -154,7 +156,7 @@ class ModeAggregateStats(CamelModel):
     total_tokens_stats: MetricSummaryStats
 
 
-class PairedComparison(CamelModel):
+class PairedComparison(RoboBaseModel):
     """Paired scenario/trial comparison between a baseline mode and treatment mode."""
 
     baseline_mode: BenchmarkMode
@@ -173,7 +175,7 @@ class PairedComparison(CamelModel):
     mean_model_call_overhead: float | None = None
 
 
-class BenchmarkResult(CamelModel):
+class BenchmarkResult(RoboBaseModel):
     """Complete aggregated result of a benchmark experiment."""
 
     schema_version: int = 1

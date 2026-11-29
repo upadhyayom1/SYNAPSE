@@ -16,12 +16,13 @@ from app.orchestration.budgets import (
     total_committed_refinements,
 )
 from app.orchestration.nodes.common import (
+    build_agent_phase_request,
     build_emitter,
     build_public_snapshot,
     check_boundary_control,
     emitter_state_patch,
-    invoke_agent_safely,
-    worker_staging_patch,
+    execute_worker_phase,
+    scope_tool_records,
 )
 from app.orchestration.state import (
     DebateGraphState,
@@ -29,29 +30,22 @@ from app.orchestration.state import (
     parse_config,
     parse_ledger,
 )
-from app.schemas.agent import (
-    AgentErrorInfo,
-    AgentPhaseRequest,
-    AgentPhaseResult,
-    ChallengeRecord,
-    DebatePhase,
-    PhaseOutcome,
-    RefinementRequest,
-)
-from app.schemas.common import new_id, stable_digest, utc_now
-from app.schemas.debate import AgentFailureRecord
+from app.schemas.agent import SafeAgentError
+from app.schemas.common import DebatePhase, ExecutionStatus, new_id, stable_digest, utc_now
+from app.schemas.debate import AgentPhaseResult, RequestedAction
 from app.schemas.events import DebateEventType
 from app.schemas.evidence import EvidenceRecord
-from app.schemas.navigation import PathOutcome, PathResult, VerificationResult
-
-REFINEMENT_ALLOWED_TOOLS = [
-    "get_environment",
-    "get_constraints",
-    "generate_path",
-    "evaluate_path",
-    "compare_paths",
-    "submit_proposal",
-]
+from app.schemas.navigation import (
+    PathResultAdapter,
+    PathSearchStatus,
+    VerificationResultAdapter,
+)
+from app.schemas.orchestration import (
+    AgentFailureRecord,
+    ChallengeRecord,
+    OrchestrationPhase,
+    RefinementRequest,
+)
 
 
 def _refinement_signature(req: RefinementRequest) -> str:
@@ -59,8 +53,6 @@ def _refinement_signature(req: RefinementRequest) -> str:
         req.agent_id,
         req.parent_candidate_id,
         sorted(req.challenge_ids),
-        req.suggested_planner.value if req.suggested_planner else "",
-        sorted(req.suggested_objective_params.items()),
         length=16,
     )
 
@@ -76,7 +68,7 @@ async def refinement_dispatch_node(
     abort, ctrl_patch = await check_boundary_control(
         state,
         runtime,
-        phase=DebatePhase.REFINEMENT,
+        phase=OrchestrationPhase.REFINEMENT,
     )
     if abort:
         ctrl_patch["pending_refinement_targets"] = {}
@@ -84,38 +76,40 @@ async def refinement_dispatch_node(
 
     config = parse_config(state)
     ledger = parse_ledger(state)
+    deadline_dt = datetime.fromisoformat(state["deadline_at"])
     current_round = state["round"]
-    candidates = {k: PathResult.model_validate(v) for k, v in state.get("candidates", {}).items()}
+    candidates = {
+        k: PathResultAdapter.model_validate(v) for k, v in state.get("candidates", {}).items()
+    }
     attempted_sigs = set(state.get("attempted_refinement_signatures", []))
 
-    # Collect explicit RefinementRequests for this round
     raw_reqs = [
         RefinementRequest.model_validate(r)
         for r in state.get("refinement_requests", [])
-        if int(r.get("round", 0)) == current_round
+        if int(r.get("round_number", r.get("round", 0))) == current_round
     ]
     by_agent: dict[str, RefinementRequest] = {}
     for req in raw_reqs:
         if req.agent_id not in by_agent:
             by_agent[req.agent_id] = req
 
-    # Also synthesize refinement candidates from open/addressed challenges requesting REFINE
+    # Also synthesize refinement requests from open/addressed challenges requesting refinement
     for ch_raw in state.get("challenges", {}).values():
         ch = ChallengeRecord.model_validate(ch_raw)
         if (
             ch.status in ("open", "addressed")
-            and ch.requested_action.value == "refine"
+            and ch.requested_action == RequestedAction.REQUEST_REFINEMENT
             and ch.target_agent_id not in by_agent
             and ch.target_candidate_id in candidates
         ):
-                by_agent[ch.target_agent_id] = RefinementRequest(
-                    request_id=new_id("ref"),
-                    agent_id=ch.target_agent_id,
-                    round=current_round,
-                    parent_candidate_id=ch.target_candidate_id,
-                    challenge_ids=[ch.challenge_id],
-                    reason=ch.explanation,
-                )
+            by_agent[ch.target_agent_id] = RefinementRequest(
+                request_id=new_id("ref"),
+                agent_id=ch.target_agent_id,
+                round_number=current_round,
+                parent_candidate_id=ch.target_candidate_id,
+                challenge_ids=[ch.challenge_id],
+                reason=ch.explanation,
+            )
 
     authorized_reqs: dict[str, RefinementRequest] = {}
     requests_spec: list[tuple[str, str, int, int, int]] = []
@@ -128,7 +122,7 @@ async def refinement_dispatch_node(
         parent = candidates.get(req.parent_candidate_id)
         if parent is None or parent.agent_id != agent.agent_id:
             continue
-        if parent.environment_revision != config.environment.revision:
+        if parent.environment_revision != config.environment_summary.environment_revision:
             continue
 
         sig = _refinement_signature(req)
@@ -155,7 +149,7 @@ async def refinement_dispatch_node(
                 op_id,
                 agent.agent_id,
                 min(2, config.budgets.max_agent_model_calls),
-                min(4, config.budgets.max_agent_tool_calls),
+                max(1, min(4, config.budgets.max_agent_tool_calls)),
                 1,
             )
         )
@@ -168,7 +162,7 @@ async def refinement_dispatch_node(
         ledger,
         config.budgets,
         requests_spec,
-        timeout_s=config.budgets.per_call_timeout_s,
+        deadline_utc=deadline_dt,
         reserve_judge_calls=True,
     )
 
@@ -181,7 +175,7 @@ async def refinement_dispatch_node(
 
     ctrl_patch.update(
         {
-            "phase": DebatePhase.REFINEMENT.value,
+            "phase": OrchestrationPhase.REFINEMENT.value,
             "budget_ledger": updated_ledger.model_dump(mode="json"),
             "pending_refinement_targets": pending_targets,
             "attempted_refinement_signatures": new_sigs,
@@ -200,8 +194,9 @@ def fan_out_refinements(state: DebateGraphState) -> list[Send] | str:
         return "decide_round"
 
     config = parse_config(state)
-    deadline_dt = datetime.fromisoformat(state["deadline_at"])
-    proposals, candidates, evidence, messages, challenges = build_public_snapshot(state)
+    proposals_by_agent, candidates_by_id, evidence_catalog, challenges = (
+        build_public_snapshot(state)
+    )
 
     sends: list[Send] = []
     for agent in config.agents:
@@ -218,29 +213,25 @@ def fan_out_refinements(state: DebateGraphState) -> list[Send] | str:
 
         ref_req = RefinementRequest.model_validate(entry["refinement"])
         incoming = [ch for ch in challenges if ch.challenge_id in ref_req.challenge_ids]
-        req = AgentPhaseRequest(
-            session_id=config.session_id,
-            attempt=config.attempt,
-            round=state["round"],
-            phase=DebatePhase.REFINEMENT,
-            operation_id=op_id,
-            environment=config.environment,
-            robot=config.robot,
-            mission=config.mission,
+        req = build_agent_phase_request(
+            config=config,
             agent=agent,
-            visible_proposals=proposals,
-            visible_candidates=candidates,
-            visible_evidence=evidence,
-            visible_messages=messages,
-            visible_challenges=challenges,
-            incoming_challenges=incoming,
-            target_refinement=ref_req,
-            identical_path_groups=list(state.get("identical_path_groups", [])),
-            allowed_tools=list(REFINEMENT_ALLOWED_TOOLS),
+            phase=DebatePhase.REFINEMENT,
+            round_number=state["round"],
+            operation_id=op_id,
             budget=entry["budget"],
-            deadline_at=deadline_dt,
+            proposals_by_agent=proposals_by_agent,
+            candidates_by_id=candidates_by_id,
+            evidence_catalog=evidence_catalog,
+            incoming_challenges=incoming,
         )
-        sends.append(Send("refinement_worker", {"request": req.model_dump(mode="json")}))
+        timeout_s = min(config.budgets.per_call_timeout_s, agent.model_profile.timeout_s)
+        sends.append(
+            Send(
+                "refinement_worker",
+                {"request": req.model_dump(mode="json"), "call_timeout_s": timeout_s},
+            )
+        )
 
     if not sends:
         return "decide_round"
@@ -252,15 +243,7 @@ async def refinement_worker_node(
     runtime: Runtime[GraphRuntimeContext],
 ) -> dict[str, Any]:
     """Execute one agent refinement invocation safely."""
-    req = AgentPhaseRequest.model_validate(arg["request"])
-    result, newly_emitted, pub_failures, ev_degraded = await invoke_agent_safely(req, runtime)
-    return worker_staging_patch(
-        req.operation_id,
-        result,
-        newly_emitted,
-        pub_failures,
-        ev_degraded,
-    )
+    return await execute_worker_phase(arg, runtime)
 
 
 async def refinement_barrier_node(
@@ -271,17 +254,21 @@ async def refinement_barrier_node(
     config = parse_config(state)
     ledger = parse_ledger(state)
     emitter = build_emitter(state, runtime)
-    expected_rev = config.environment.revision
+    nav_recorder = runtime.context.navigation_recorder
+    expected_rev = config.environment_summary.environment_revision
     current_round = state["round"]
 
     existing_candidates = {
-        k: PathResult.model_validate(v) for k, v in state.get("candidates", {}).items()
+        k: PathResultAdapter.model_validate(v) for k, v in state.get("candidates", {}).items()
     }
     existing_challenges = {
         k: ChallengeRecord.model_validate(v) for k, v in state.get("challenges", {}).items()
     }
     pending = state.get("pending_refinement_targets", {})
     staged = state.get("staged_phase_results", {})
+
+    recorded_cands = nav_recorder.all_candidates() if nav_recorder is not None else {}
+    recorded_vers = nav_recorder.all_verifications() if nav_recorder is not None else {}
 
     new_candidates: dict[str, dict[str, Any]] = {}
     new_evidence: dict[str, dict[str, Any]] = {}
@@ -302,34 +289,43 @@ async def refinement_barrier_node(
             continue
 
         res = AgentPhaseResult.model_validate(raw_res)
+        failed_tools = sum(1 for tr in res.trace.tool_calls if tr.status in ("rejected", "error"))
+        failed_models = (
+            1
+            if res.status in (ExecutionStatus.PROVIDER_ERROR, ExecutionStatus.INVALID_OUTPUT)
+            and res.usage.model_calls > 0
+            else 0
+        )
         ledger = reconcile_operation_usage(
             ledger,
             operation_id=res.operation_id,
             agent_id=agent.agent_id,
             usage=res.usage,
+            failed_model_calls=failed_models,
+            failed_tool_calls=failed_tools,
             is_refinement=True,
         )
 
-        for tr in res.tool_records:
+        for tr in scope_tool_records(res.trace.tool_calls, operation_id=res.operation_id):
             new_tools.append(tr.model_dump(mode="json"))
 
         if (
-            res.outcome not in (PhaseOutcome.SUCCESS, PhaseOutcome.NO_CANDIDATE)
+            res.status not in (ExecutionStatus.SUCCESS, ExecutionStatus.NO_CANDIDATE)
             or res.error is not None
         ):
-            err = res.error or AgentErrorInfo(
-                code=f"REFINEMENT_{res.outcome.value.upper()}",
-                message=f"Agent refinement ended with '{res.outcome.value}'.",
+            err = res.error or SafeAgentError(
+                code=f"REFINEMENT_{res.status.value.upper()}",
+                message=f"Agent refinement ended with '{res.status.value}'.",
             )
             fail = AgentFailureRecord(
                 failure_id=new_id("fail"),
                 operation_id=op_id,
                 agent_id=agent.agent_id,
-                phase=DebatePhase.REFINEMENT,
-                round=current_round,
+                phase=OrchestrationPhase.REFINEMENT,
+                round_number=current_round,
                 code=err.code,
                 message=err.message,
-                outcome=res.outcome,
+                outcome=res.status,
             )
             new_failures.append(fail.model_dump(mode="json"))
             continue
@@ -340,20 +336,33 @@ async def refinement_barrier_node(
         )
         challenge_ids = ref_entry.get("challenge_ids", []) if isinstance(ref_entry, dict) else []
 
-        ver_map: dict[str, VerificationResult] = {
-            ver.evidence_id: ver
-            for ver in res.new_evidence
-            if ver.environment_revision == expected_rev
-        }
+        ver_map: dict[str, VerificationResultAdapter] = {}
+        for ev_id in [*res.evidence_ids, *res.trace.evidence_ids]:
+            ver = recorded_vers.get(ev_id)
+            if ver is not None and ver.environment_revision == expected_rev:
+                ver_map[ver.evidence_id] = ver
 
-        for cand in res.new_candidates:
+        refined_cands_by_id: dict[str, PathResultAdapter] = {}
+        if res.refined_candidate is not None:
+            refined_cands_by_id[res.refined_candidate.candidate_id] = res.refined_candidate
+        for cid in [
+            *res.candidate_ids,
+            *res.trace.candidate_ids,
+            *(tr.candidate_id for tr in res.trace.tool_calls if tr.candidate_id),
+        ]:
+            if cid not in refined_cands_by_id and cid in recorded_cands:
+                refined_cands_by_id[cid] = recorded_cands[cid]
+
+        for cand in refined_cands_by_id.values():
             if cand.agent_id != agent.agent_id or cand.environment_revision != expected_rev:
                 continue
             if cand.candidate_id in existing_candidates or cand.candidate_id == expected_parent_id:
                 continue
 
-            ver_obj = ver_map.get(cand.verification.evidence_id) or cand.verification
-            if ver_obj.environment_revision != expected_rev:
+            ver_obj = (
+                ver_map.get(cand.verification.evidence_id) if cand.verification else None
+            ) or cand.verification
+            if ver_obj is None or ver_obj.environment_revision != expected_rev:
                 continue
 
             parent_id = cand.parent_candidate_id or expected_parent_id
@@ -382,21 +391,25 @@ async def refinement_barrier_node(
             await emitter.emit(
                 event_type=DebateEventType.PATH_GENERATED.value,
                 round_num=current_round,
-                phase=DebatePhase.REFINEMENT,
+                phase=OrchestrationPhase.REFINEMENT,
                 logical_key=f"path_gen_{linked_cand.candidate_id}",
                 agent_id=agent.agent_id,
                 payload={
                     "candidateId": linked_cand.candidate_id,
                     "parentCandidateId": parent_id,
                     "revision": linked_cand.revision,
-                    "path": linked_cand.path,
-                    "outcome": linked_cand.outcome.value,
+                    "path": [
+                        p.model_dump(mode="json") for p in linked_cand.path
+                    ]
+                    if linked_cand.path
+                    else None,
+                    "status": linked_cand.status.value,
                 },
             )
             await emitter.emit(
                 event_type=DebateEventType.PATH_VERIFIED.value,
                 round_num=current_round,
-                phase=DebatePhase.REFINEMENT,
+                phase=OrchestrationPhase.REFINEMENT,
                 logical_key=f"path_ver_{ver_obj.evidence_id}",
                 agent_id=agent.agent_id,
                 payload={
@@ -411,7 +424,7 @@ async def refinement_barrier_node(
             await emitter.emit(
                 event_type=DebateEventType.PROPOSAL_REVISED.value,
                 round_num=current_round,
-                phase=DebatePhase.REFINEMENT,
+                phase=OrchestrationPhase.REFINEMENT,
                 logical_key=f"rev_{linked_cand.candidate_id}",
                 agent_id=agent.agent_id,
                 payload={
@@ -422,7 +435,7 @@ async def refinement_barrier_node(
                 },
             )
 
-            if ver_obj.valid and linked_cand.outcome == PathOutcome.FOUND:
+            if ver_obj.valid and linked_cand.status == PathSearchStatus.FOUND:
                 for ch_id in challenge_ids:
                     ch = existing_challenges.get(ch_id)
                     if ch is not None and ch.status in ("open", "addressed"):

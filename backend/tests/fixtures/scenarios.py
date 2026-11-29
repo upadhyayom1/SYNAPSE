@@ -1,75 +1,68 @@
-"""Deterministic scenario and navigation PathResult/VerificationResult test fixtures."""
+"""Deterministic scenario and navigation PathResultAdapter/VerificationResultAdapter fixtures."""
 
 from __future__ import annotations
 
 from app.schemas.agent import AgentConfig, ModelProfile
-from app.schemas.common import stable_digest
-from app.schemas.debate import DebateConfig, ExecutionBudgets
+from app.schemas.common import GridPoint, MovementMode, ObjectiveType, PlannerType, stable_digest
 from app.schemas.judge import JudgeConfig, JudgeWeights, MissionPreset, build_scenario_anchors
 from app.schemas.navigation import (
-    Environment,
-    GridCell,
-    MissionConfig,
-    NavigationMetrics,
-    ObjectiveType,
-    PathOutcome,
-    PathResult,
-    PlannerType,
-    RobotConfig,
-    VerificationResult,
-    Violation,
+    EnvironmentSummary,
+    MissionConstraints,
+    PathResultAdapter,
+    PathSearchStatus,
+    VerificationResultAdapter,
+    VerifiedMetrics,
+    ViolationRecord,
 )
+from app.schemas.orchestration import DebateConfig, ExecutionBudgets
 
 
-def make_environment(
+def make_environment_summary(
     *,
     env_id: str = "env_corridor_01",
     revision: int = 1,
-    width: int = 20,
-    height: int = 20,
-) -> Environment:
-    """Create a valid 20x20 grid environment with corridor obstacles and checkpoints."""
-    obstacles: list[GridCell] = [(r, 9) for r in range(2, 16) if r not in (5, 13)]
-    return Environment(
-        id=env_id,
-        revision=revision,
-        name="Tradeoff Corridor Grid",
-        width=width,
-        height=height,
+    rows: int = 20,
+    cols: int = 20,
+) -> EnvironmentSummary:
+    """Create a valid 20x20 EnvironmentSummary fixture with corridor start, goal, and checkpoint."""
+    obstacles = [(r, 9) for r in range(2, 16) if r not in (5, 13)]
+    return EnvironmentSummary(
+        environment_id=env_id,
+        environment_revision=revision,
+        rows=rows,
+        cols=cols,
         cell_size_m=1.0,
-        start=(5, 2),
-        goal=(5, 17),
-        obstacles=obstacles,
-        hazards=[(5, 8), (5, 10)],
-        checkpoints=[(5, 12)],
-        border_is_obstacle=True,
+        movement_mode=MovementMode.FOUR,
+        start=GridPoint(row=5, col=2),
+        goal=GridPoint(row=5, col=17),
+        checkpoints=[GridPoint(row=5, col=12)],
+        obstacle_count=len(obstacles),
+        obstacle_density=round(len(obstacles) / float(rows * cols), 4),
+        has_weighted_terrain=False,
+        has_risk=True,
+        has_energy=True,
+        is_dynamic=False,
+        summary_notes="20x20 corridor environment with hazard lane at row 5 and detour at row 13.",
     )
 
 
-def make_robot() -> RobotConfig:
-    """Create standard test robot configuration."""
-    return RobotConfig(
-        radius_m=0.3,
-        speed_mps=1.0,
-        movement_mode="four_way",
-        initial_heading="E",
+def make_mission_constraints(
+    env: EnvironmentSummary,
+    *,
+    mission_profile: str = "balanced",
+) -> MissionConstraints:
+    """Create MissionConstraints bound to `env.environment_revision`."""
+    return MissionConstraints(
+        environment_revision=env.environment_revision,
+        mission_profile=mission_profile,
+        allowed_movement=MovementMode.FOUR,
+        robot_radius_m=0.3,
+        robot_speed_mps=1.0,
         turn_delay_s=0.5,
-        energy_per_meter=1.0,
-        energy_per_turn=0.2,
-        min_clearance_m=0.25,
-    )
-
-
-def make_mission(env: Environment, *, purpose: str = "balanced") -> MissionConfig:
-    """Create mission constraints bound to `env.revision`."""
-    return MissionConfig(
-        environment_revision=env.revision,
-        purpose=purpose,
-        require_ordered_checkpoints=True,
-        checkpoints=list(env.checkpoints),
         min_clearance_m=0.25,
         max_distance_m=60.0,
         max_travel_time_s=90.0,
+        require_checkpoints=True,
     )
 
 
@@ -82,13 +75,10 @@ def make_path_result(
     environment_revision: int = 1,
     revision: int = 1,
     parent_candidate_id: str | None = None,
-    path: list[GridCell] | None = None,
-    outcome: PathOutcome = PathOutcome.FOUND,
+    path: list[GridPoint] | list[tuple[int, int]] | None = None,
+    status: PathSearchStatus = PathSearchStatus.FOUND,
     valid: bool = True,
-    reaches_goal: bool = True,
-    checkpoints_satisfied: bool = True,
-    hard_constraints_satisfied: bool = True,
-    violations: list[Violation] | None = None,
+    violations: list[ViolationRecord] | None = None,
     distance_m: float = 15.0,
     turns: int = 2,
     travel_time_s: float = 16.0,
@@ -96,66 +86,67 @@ def make_path_result(
     min_clearance_m: float = 1.0,
     compute_ms: float = 2.0,
     objective_cost: float = 15.0,
-    planner_proof_infeasible: bool = False,
     evidence_id: str | None = None,
-) -> PathResult:
-    """Construct a typed PathResult + VerificationResult fixture without running planners."""
-    coords = (
-        path
-        if path is not None
-        else ([(5, c) for c in range(2, 18)] if outcome == PathOutcome.FOUND else [])
+) -> PathResultAdapter:
+    """Construct a typed PathResultAdapter + VerificationResultAdapter fixture."""
+    if path is not None:
+        points = [
+            p if isinstance(p, GridPoint) else GridPoint(row=p[0], col=p[1])
+            for p in path
+        ]
+    elif status == PathSearchStatus.FOUND:
+        points = [GridPoint(row=5, col=c) for c in range(2, 18)]
+    else:
+        points = None
+
+    path_hash = (
+        stable_digest([(p.row, p.col) for p in points], environment_revision)
+        if points is not None
+        else None
     )
-    path_hash = stable_digest(coords, environment_revision)
     ev_id = evidence_id or f"ev_{candidate_id}_r{revision}"
 
     metrics = (
-        NavigationMetrics(
+        VerifiedMetrics(
             distance_m=distance_m,
             turns=turns,
             travel_time_s=travel_time_s,
             energy=energy,
             min_clearance_m=min_clearance_m,
             objective_cost=objective_cost,
-            compute_ms=compute_ms,
             nodes_expanded=42,
             nodes_generated=88,
+            compute_ms=compute_ms,
         )
-        if outcome == PathOutcome.FOUND
+        if status == PathSearchStatus.FOUND
         else None
     )
 
-    verification = VerificationResult(
+    verification = VerificationResultAdapter(
         evidence_id=ev_id,
-        candidate_id=candidate_id,
         valid=valid,
-        outcome=outcome,
+        environment_revision=environment_revision,
         violations=violations or [],
         metrics=metrics,
-        reaches_goal=reaches_goal,
-        checkpoints_satisfied=checkpoints_satisfied,
-        hard_constraints_satisfied=hard_constraints_satisfied,
-        environment_revision=environment_revision,
-        path_hash=path_hash,
     )
 
-    return PathResult(
+    return PathResultAdapter(
         candidate_id=candidate_id,
         agent_id=agent_id,
         revision=revision,
         parent_candidate_id=parent_candidate_id,
         environment_revision=environment_revision,
-        path=coords,
         algorithm=algorithm,
         objective=objective,
-        outcome=outcome,
-        verification=verification,
+        status=status,
+        path=points,
         path_hash=path_hash,
-        planner_proof_infeasible=planner_proof_infeasible,
+        verification=verification,
     )
 
 
 def make_agents(count: int = 3) -> list[AgentConfig]:
-    """Build 2..8 configured competing agents with distinct objectives and colors."""
+    """Build 1..8 configured competing agents with distinct objectives and colors."""
     catalog: list[tuple[str, str, str, ObjectiveType, PlannerType]] = [
         (
             "agent_shortest",
@@ -169,7 +160,7 @@ def make_agents(count: int = 3) -> list[AgentConfig]:
             "Safety Margin Planner",
             "#16A34A",
             ObjectiveType.SAFETY,
-            PlannerType.DIJKSTRA,
+            PlannerType.RISK_ASTAR,
         ),
         (
             "agent_fastest",
@@ -211,7 +202,7 @@ def make_agents(count: int = 3) -> list[AgentConfig]:
             "Custom Tradeoff Planner",
             "#4F46E5",
             ObjectiveType.CUSTOM,
-            PlannerType.ASTAR,
+            PlannerType.MULTIOBJ_ASTAR,
         ),
     ]
     selected = catalog[:count]
@@ -224,7 +215,7 @@ def make_agents(count: int = 3) -> list[AgentConfig]:
             objective=obj,
             allowed_planners=[planner, PlannerType.ASTAR, PlannerType.DIJKSTRA],
             default_planner=planner,
-            model_profile=ModelProfile(provider="fixture", model_id="deterministic-fixture-v1"),
+            model_profile=ModelProfile(provider="fake", model_id="deterministic-fake-v1"),
         )
         for aid, name, color, obj, planner in selected
     ]
@@ -242,26 +233,30 @@ def make_debate_config(
     score_tolerance: float = 2.0,
 ) -> DebateConfig:
     """Create a complete DebateConfig for isolated deterministic orchestration tests."""
-    env = make_environment()
-    robot = make_robot()
-    mission = make_mission(env, purpose=preset.value)
-    anchors = build_scenario_anchors(env, robot, mission)
+    env = make_environment_summary()
+    constraints = make_mission_constraints(env, mission_profile=preset.value)
+    anchors = build_scenario_anchors(env, constraints)
     judge = (
         JudgeConfig(
             preset=MissionPreset.CUSTOM,
             weights=custom_weights,
             anchors=anchors,
             score_tolerance=score_tolerance,
+            model_profile=ModelProfile(provider="fake", model_id="deterministic-fake-v1"),
         )
         if custom_weights is not None
-        else JudgeConfig.from_preset(preset, anchors=anchors, score_tolerance=score_tolerance)
+        else JudgeConfig.from_preset(
+            preset,
+            anchors=anchors,
+            score_tolerance=score_tolerance,
+            model_profile=ModelProfile(provider="fake", model_id="deterministic-fake-v1"),
+        )
     )
     return DebateConfig(
         session_id=session_id,
         attempt=1,
-        environment=env,
-        robot=robot,
-        mission=mission,
+        environment_summary=env,
+        mission_constraints=constraints,
         agents=make_agents(agent_count),
         judge=judge,
         budgets=budgets or ExecutionBudgets(max_rounds=max_rounds),

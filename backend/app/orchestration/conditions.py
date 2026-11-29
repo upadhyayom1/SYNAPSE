@@ -9,17 +9,18 @@ from app.evaluation.ranking import evaluate_candidates
 from app.orchestration.budgets import has_budget_for_round
 from app.orchestration.events import EventEmitter
 from app.orchestration.state import DebateGraphState, parse_config, parse_ledger
-from app.schemas.agent import ChallengeRecord, RequestedAction
 from app.schemas.common import new_id, stable_digest, utc_now
-from app.schemas.debate import (
+from app.schemas.debate import RequestedAction
+from app.schemas.events import DebateEventType
+from app.schemas.evidence import EvidenceRecord
+from app.schemas.navigation import PathResultAdapter
+from app.schemas.orchestration import (
+    ChallengeRecord,
     HumanInterventionRecord,
     HumanInterventionRequest,
     HumanInterventionType,
     StopReason,
 )
-from app.schemas.events import DebateEventType
-from app.schemas.evidence import EvidenceRecord
-from app.schemas.navigation import PathResult
 
 
 def decide_round_continuation(
@@ -77,12 +78,14 @@ def decide_round_continuation(
     open_challenges = [c for c in challenges if c.status == "open"]
 
     round_requests = [
-        r for r in state.get("round_requests", []) if int(r.get("round", 0)) == current_round
+        r
+        for r in state.get("round_requests", [])
+        if int(r.get("round_number", r.get("round", 0))) == current_round
     ]
     human_extra_round = any(
         i.get("type") == HumanInterventionType.REQUEST_ROUND.value
         and i.get("status") == "accepted"
-        and int(i.get("round", 0)) == current_round
+        and int(i.get("round_number", i.get("round", 0))) == current_round
         for i in state.get("interventions", [])
     )
 
@@ -98,13 +101,16 @@ def decide_round_continuation(
         for c in state.get("candidates", {}).values()
         if c.get("parent_candidate_id") is not None
         and any(
-            rr.get("round") == current_round and rr.get("agent_id") == c.get("agent_id")
+            int(rr.get("round_number", rr.get("round", 0))) == current_round
+            and rr.get("agent_id") == c.get("agent_id")
             for rr in state.get("refinement_requests", [])
         )
     ]
 
     # Compute current best deterministic score across eligible candidates for convergence check
-    candidates = {k: PathResult.model_validate(v) for k, v in state.get("candidates", {}).items()}
+    candidates = {
+        k: PathResultAdapter.model_validate(v) for k, v in state.get("candidates", {}).items()
+    }
     evidence_store = {
         k: EvidenceRecord.model_validate(v) for k, v in state.get("evidence", {}).items()
     }
@@ -112,7 +118,7 @@ def decide_round_continuation(
         candidates,
         evidence_store,
         config.judge,
-        expected_revision=config.environment.revision,
+        expected_revision=config.environment_summary.environment_revision,
     )
     current_best = (
         eval_summary.ranked_candidates[0].total_score if eval_summary.ranked_candidates else None
@@ -154,11 +160,21 @@ def decide_round_continuation(
         )
 
     if round_requests:
-        # Honor advisory round requests only when tied to an unresolved issue.
+        # Honor advisory round requests only when tied to an unresolved issue or candidate.
         valid_req = any(
-            req.get("issue_id")
-            and req["issue_id"] in state.get("challenges", {})
-            and state["challenges"][req["issue_id"]].get("status") != "resolved"
+            (
+                req.get("issue_id")
+                and req["issue_id"] in state.get("challenges", {})
+                and state["challenges"][req["issue_id"]].get("status") != "resolved"
+            )
+            or any(
+                ch.status != "resolved"
+                and (
+                    ch.target_candidate_id == req.get("target_candidate_id")
+                    or ch.target_agent_id == req.get("agent_id")
+                )
+                for ch in challenges
+            )
             for req in round_requests
         )
         if valid_req:
@@ -204,7 +220,12 @@ async def apply_human_interventions(
     known_agents = {a.agent_id for a in config.agents}
     candidates = state.get("candidates", {})
     evidence = state.get("evidence", {})
-    messages = {m["message_id"]: m for m in state.get("messages", [])}
+    messages: dict[str, dict[str, Any]] = {}
+    for rec in state.get("messages", []):
+        arg = rec.get("argument", rec)
+        mid = arg.get("message_id")
+        if mid:
+            messages[str(mid)] = rec
     current_round = max(1, state["round"])
 
     new_records: list[dict[str, Any]] = []
@@ -261,24 +282,19 @@ async def apply_human_interventions(
                 )
                 ch = ChallengeRecord(
                     challenge_id=ch_id,
-                    round=current_round,
+                    round_number=current_round,
                     challenger_agent_id=f"human:{req.user_id}",
+                    challenger_name=f"Human ({req.user_id})",
                     target_agent_id=target_agent,
                     target_candidate_id=req.target_candidate_id,
                     target_message_id=req.target_message_id,
                     evidence_ids=req.evidence_ids,
                     claims=[],
                     explanation=req.reason,
-                    requested_action=(
-                        RequestedAction.VERIFY
-                        if req.type == HumanInterventionType.REQUEST_EVIDENCE
-                        else RequestedAction.CLARIFY
-                        if req.type == HumanInterventionType.REQUEST_CLARIFICATION
-                        else RequestedAction.DEFEND
-                    ),
+                    requested_action=RequestedAction.REQUEST_REBUTTAL,
                     issue_signature=sig,
                     status="open",
-                    environment_revision=config.environment.revision,
+                    environment_revision=config.environment_summary.environment_revision,
                 )
                 new_challenges[ch_id] = ch.model_dump(mode="json")
                 note = f"Recorded human challenge '{ch_id}' for target '{target_agent}'."
@@ -309,7 +325,7 @@ async def apply_human_interventions(
             reason=req.reason,
             status=status,  # type: ignore[arg-type]
             resolution_note=note,
-            round=state["round"],
+            round_number=state["round"],
             resolved_at=utc_now(),
         )
         new_records.append(rec.model_dump(mode="json"))

@@ -7,16 +7,16 @@ from typing import Any
 from langgraph.runtime import Runtime
 
 from app.orchestration.state import DebateGraphState, GraphRuntimeContext, parse_config
-from app.schemas.agent import DebatePhase
 from app.schemas.common import utc_now
-from app.schemas.debate import (
-    ExecutionStatus,
+from app.schemas.judge import JudgeDecisionOutcome, JudgeVerdict
+from app.schemas.orchestration import (
+    DebateStatus,
     ExperimentMode,
     HumanInterventionRecord,
     HumanInterventionType,
+    OrchestrationPhase,
     StopReason,
 )
-from app.schemas.judge import JudgeDecisionOutcome, JudgeVerdict
 
 
 async def finalize_node(
@@ -81,35 +81,38 @@ async def finalize_node(
     degraded_reasons = list(state.get("degraded_reasons", []))
 
     if stop_reason == StopReason.CANCELLED:
-        final_status = ExecutionStatus.CANCELLED
+        final_status = DebateStatus.CANCELLED
     elif stop_reason == StopReason.FATAL_ERROR:
-        final_status = ExecutionStatus.FAILED
+        final_status = DebateStatus.FAILED
     elif stop_reason == StopReason.INSUFFICIENT_PROPOSALS:
         final_status = (
-            ExecutionStatus.FAILED
+            DebateStatus.FAILED
             if len(state.get("initial_proposals", {})) == 0
-            else ExecutionStatus.COMPLETED_DEGRADED
+            else DebateStatus.COMPLETED_DEGRADED
         )
     elif stop_reason == StopReason.REBUTTAL_FAILED:
-        final_status = ExecutionStatus.COMPLETED_DEGRADED
+        final_status = DebateStatus.COMPLETED_DEGRADED
         is_degraded = True
-    elif verdict is None and stop_reason in (
-        StopReason.BUDGET_EXHAUSTED,
-        StopReason.DEADLINE_EXCEEDED,
-    ) or verdict is not None and verdict.outcome == JudgeDecisionOutcome.EXECUTION_FAILURE:
-        final_status = ExecutionStatus.FAILED
+    elif (
+        (
+            verdict is None
+            and stop_reason in (StopReason.BUDGET_EXHAUSTED, StopReason.DEADLINE_EXCEEDED)
+        )
+        or (verdict is not None and verdict.outcome == JudgeDecisionOutcome.EXECUTION_FAILURE)
+    ):
+        final_status = DebateStatus.FAILED
     elif is_degraded or (verdict is not None and verdict.degraded_ai_judgment):
-        final_status = ExecutionStatus.COMPLETED_DEGRADED
+        final_status = DebateStatus.COMPLETED_DEGRADED
         is_degraded = True
     elif config.experiment_mode != ExperimentMode.COMPETITIVE_DEBATE:
-        final_status = ExecutionStatus.COMPLETED
+        final_status = DebateStatus.COMPLETED
         if stop_reason == StopReason.CONSENSUS:
             stop_reason = StopReason.BASELINE_COMPLETED
     else:
-        final_status = ExecutionStatus.COMPLETED
+        final_status = DebateStatus.COMPLETED
 
     patch: dict[str, Any] = {
-        "phase": DebatePhase.FINALIZE.value,
+        "phase": OrchestrationPhase.FINALIZE.value,
         "status": final_status.value,
         "stop_reason": stop_reason.value,
         "is_degraded": is_degraded,

@@ -9,17 +9,19 @@ from langgraph.runtime import Runtime
 from langgraph.types import Send
 
 from app.orchestration.budgets import (
+    compute_phase_model_allowance,
     make_operation_id,
     reconcile_operation_usage,
     reserve_phase_allocations,
 )
 from app.orchestration.nodes.common import (
+    build_agent_phase_request,
     build_emitter,
     build_public_snapshot,
     check_boundary_control,
     emitter_state_patch,
-    invoke_agent_safely,
-    worker_staging_patch,
+    execute_worker_phase,
+    scope_tool_records,
 )
 from app.orchestration.state import (
     DebateGraphState,
@@ -31,30 +33,19 @@ from app.orchestration.validation import (
     is_substantive_rebuttal_message,
     validate_argument_message,
 )
-from app.schemas.agent import (
-    AgentErrorInfo,
-    AgentPhaseRequest,
-    AgentPhaseResult,
-    ArgumentType,
-    ChallengeRecord,
-    DebatePhase,
-    PhaseOutcome,
-    RequestedAction,
-)
-from app.schemas.common import new_id
-from app.schemas.debate import AgentFailureRecord, StopReason
+from app.schemas.agent import SafeAgentError
+from app.schemas.common import DebatePhase, ExecutionStatus, new_id
+from app.schemas.debate import AgentPhaseResult, ArgumentType, RequestedAction
 from app.schemas.events import DebateEventType
 from app.schemas.evidence import EvidenceRecord
-from app.schemas.navigation import PathResult
-
-REBUTTAL_ALLOWED_TOOLS = [
-    "get_environment",
-    "get_constraints",
-    "compare_paths",
-    "get_agent_proposal",
-    "request_rebuttal",
-    "request_round",
-]
+from app.schemas.navigation import PathResultAdapter
+from app.schemas.orchestration import (
+    AgentFailureRecord,
+    ChallengeRecord,
+    OrchestrationPhase,
+    RefinementRequest,
+    StopReason,
+)
 
 
 async def rebuttal_dispatch_node(
@@ -68,13 +59,14 @@ async def rebuttal_dispatch_node(
     abort, ctrl_patch = await check_boundary_control(
         state,
         runtime,
-        phase=DebatePhase.REBUTTAL,
+        phase=OrchestrationPhase.REBUTTAL,
     )
     if abort:
         return ctrl_patch
 
     config = parse_config(state)
     ledger = parse_ledger(state)
+    deadline_dt = datetime.fromisoformat(state["deadline_at"])
     assignments = state.get("pending_rebuttal_assignments", {})
     comparative_mode = bool(state.get("comparative_critique_mode", False))
 
@@ -92,6 +84,13 @@ async def rebuttal_dispatch_node(
         ctrl_patch["pending_refinement_targets"] = {}
         return ctrl_patch
 
+    want_model = compute_phase_model_allowance(
+        ledger,
+        config.budgets,
+        agent_count=len(target_agents),
+        desired_max=3,
+        reserve_judge_calls=True,
+    )
     requests_spec = [
         (
             make_operation_id(
@@ -102,8 +101,8 @@ async def rebuttal_dispatch_node(
                 agent.agent_id,
             ),
             agent.agent_id,
-            1,
-            min(2, config.budgets.max_agent_tool_calls),
+            want_model,
+            max(1, min(3, config.budgets.max_agent_tool_calls)),
             0,
         )
         for agent in target_agents
@@ -113,7 +112,7 @@ async def rebuttal_dispatch_node(
         ledger,
         config.budgets,
         requests_spec,
-        timeout_s=config.budgets.per_call_timeout_s,
+        deadline_utc=deadline_dt,
         reserve_judge_calls=True,
     )
 
@@ -131,7 +130,7 @@ async def rebuttal_dispatch_node(
 
     ctrl_patch.update(
         {
-            "phase": DebatePhase.REBUTTAL.value,
+            "phase": OrchestrationPhase.REBUTTAL.value,
             "budget_ledger": updated_ledger.model_dump(mode="json"),
             "pending_refinement_targets": {
                 op_id: alloc.model_dump(mode="json") for op_id, alloc in allocations.items()
@@ -154,9 +153,7 @@ def fan_out_rebuttals(state: DebateGraphState) -> list[Send] | str:
     config = parse_config(state)
     allocations = state.get("pending_refinement_targets", {})
     assignments = state.get("pending_rebuttal_assignments", {})
-    comparative_mode = bool(state.get("comparative_critique_mode", False))
-    deadline_dt = datetime.fromisoformat(state["deadline_at"])
-    proposals, candidates, evidence, messages, challenges = build_public_snapshot(state)
+    proposals_by_agent, candidates_by_id, evidence_catalog, _ = build_public_snapshot(state)
 
     sends: list[Send] = []
     for agent in config.agents:
@@ -175,29 +172,25 @@ def fan_out_rebuttals(state: DebateGraphState) -> list[Send] | str:
             ChallengeRecord.model_validate(ch) for ch in assignments.get(agent.agent_id, [])
         ]
 
-        req = AgentPhaseRequest(
-            session_id=config.session_id,
-            attempt=config.attempt,
-            round=state["round"],
-            phase=DebatePhase.REBUTTAL,
-            operation_id=op_id,
-            environment=config.environment,
-            robot=config.robot,
-            mission=config.mission,
+        req = build_agent_phase_request(
+            config=config,
             agent=agent,
-            visible_proposals=proposals,
-            visible_candidates=candidates,
-            visible_evidence=evidence,
-            visible_messages=messages,
-            visible_challenges=challenges,
-            incoming_challenges=incoming,
-            identical_path_groups=list(state.get("identical_path_groups", [])),
-            comparative_critique_mode=comparative_mode,
-            allowed_tools=list(REBUTTAL_ALLOWED_TOOLS),
+            phase=DebatePhase.REBUTTAL,
+            round_number=state["round"],
+            operation_id=op_id,
             budget=alloc_raw,
-            deadline_at=deadline_dt,
+            proposals_by_agent=proposals_by_agent,
+            candidates_by_id=candidates_by_id,
+            evidence_catalog=evidence_catalog,
+            incoming_challenges=incoming,
         )
-        sends.append(Send("rebuttal_worker", {"request": req.model_dump(mode="json")}))
+        timeout_s = min(config.budgets.per_call_timeout_s, agent.model_profile.timeout_s)
+        sends.append(
+            Send(
+                "rebuttal_worker",
+                {"request": req.model_dump(mode="json"), "call_timeout_s": timeout_s},
+            )
+        )
 
     if not sends:
         return "rebuttal_barrier"
@@ -209,15 +202,22 @@ async def rebuttal_worker_node(
     runtime: Runtime[GraphRuntimeContext],
 ) -> dict[str, Any]:
     """Execute one targeted agent rebuttal call safely."""
-    req = AgentPhaseRequest.model_validate(arg["request"])
-    result, newly_emitted, pub_failures, ev_degraded = await invoke_agent_safely(req, runtime)
-    return worker_staging_patch(
-        req.operation_id,
-        result,
-        newly_emitted,
-        pub_failures,
-        ev_degraded,
+    return await execute_worker_phase(arg, runtime)
+
+
+def _agent_default_candidate_id(
+    agent_id: str,
+    state: DebateGraphState,
+    candidates: dict[str, PathResultAdapter],
+) -> str | None:
+    prop_raw = state.get("initial_proposals", {}).get(agent_id)
+    if prop_raw and prop_raw.get("candidate_id") in candidates:
+        return str(prop_raw["candidate_id"])
+    owned = sorted(
+        (c for c in candidates.values() if c.agent_id == agent_id),
+        key=lambda c: (c.revision, c.candidate_id),
     )
+    return owned[-1].candidate_id if owned else None
 
 
 async def rebuttal_barrier_node(
@@ -228,12 +228,14 @@ async def rebuttal_barrier_node(
     config = parse_config(state)
     ledger = parse_ledger(state)
     emitter = build_emitter(state, runtime)
-    expected_rev = config.environment.revision
+    expected_rev = config.environment_summary.environment_revision
     current_round = state["round"]
     known_agents = {a.agent_id for a in config.agents}
     comparative_mode = bool(state.get("comparative_critique_mode", False))
 
-    candidates = {k: PathResult.model_validate(v) for k, v in state.get("candidates", {}).items()}
+    candidates = {
+        k: PathResultAdapter.model_validate(v) for k, v in state.get("candidates", {}).items()
+    }
     evidence_store = {
         k: EvidenceRecord.model_validate(v) for k, v in state.get("evidence", {}).items()
     }
@@ -243,7 +245,9 @@ async def rebuttal_barrier_node(
     assignments = state.get("pending_rebuttal_assignments", {})
     staged = state.get("staged_phase_results", {})
 
-    existing_msg_ids = {m["message_id"] for m in state.get("messages", [])}
+    existing_msg_ids = {
+        str(m.get("argument", m)["message_id"]) for m in state.get("messages", [])
+    }
     seen_batch_msg_ids: set[str] = set()
     seen_round_req_ids = {r["request_id"] for r in state.get("round_requests", [])}
     seen_ref_req_ids = {r["request_id"] for r in state.get("refinement_requests", [])}
@@ -269,36 +273,45 @@ async def rebuttal_barrier_node(
             continue
 
         res = AgentPhaseResult.model_validate(raw_res)
+        failed_tools = sum(1 for tr in res.trace.tool_calls if tr.status in ("rejected", "error"))
+        failed_models = (
+            1
+            if res.status in (ExecutionStatus.PROVIDER_ERROR, ExecutionStatus.INVALID_OUTPUT)
+            and res.usage.model_calls > 0
+            else 0
+        )
         ledger = reconcile_operation_usage(
             ledger,
             operation_id=res.operation_id,
             agent_id=agent.agent_id,
             usage=res.usage,
+            failed_model_calls=failed_models,
+            failed_tool_calls=failed_tools,
         )
 
-        for tr in res.tool_records:
+        for tr in scope_tool_records(res.trace.tool_calls, operation_id=res.operation_id):
             new_tools.append(tr.model_dump(mode="json"))
 
-        if res.outcome != PhaseOutcome.SUCCESS or res.error is not None:
-            err = res.error or AgentErrorInfo(
-                code=f"REBUTTAL_{res.outcome.value.upper()}",
-                message=f"Agent rebuttal ended with '{res.outcome.value}'.",
+        if res.status != ExecutionStatus.SUCCESS or res.error is not None:
+            err = res.error or SafeAgentError(
+                code=f"REBUTTAL_{res.status.value.upper()}",
+                message=f"Agent rebuttal ended with '{res.status.value}'.",
             )
             fail = AgentFailureRecord(
                 failure_id=new_id("fail"),
                 operation_id=op_id,
                 agent_id=agent.agent_id,
-                phase=DebatePhase.REBUTTAL,
-                round=current_round,
+                phase=OrchestrationPhase.REBUTTAL,
+                round_number=current_round,
                 code=err.code,
                 message=err.message,
-                outcome=res.outcome,
+                outcome=res.status,
             )
             new_failures.append(fail.model_dump(mode="json"))
             await emitter.emit(
                 event_type=DebateEventType.AGENT_FAILED.value,
                 round_num=current_round,
-                phase=DebatePhase.REBUTTAL,
+                phase=OrchestrationPhase.REBUTTAL,
                 logical_key=f"fail_{op_id}",
                 agent_id=agent.agent_id,
                 payload={"code": err.code, "message": err.message},
@@ -310,108 +323,129 @@ async def rebuttal_barrier_node(
             for ch in assignments.get(agent.agent_id, [])
         }
 
-        for msg in res.messages:
+        if res.argument is not None:
+            msg = res.argument
             if msg.message_id in existing_msg_ids or msg.message_id in seen_batch_msg_ids:
                 new_failures.append(
                     AgentFailureRecord(
                         failure_id=new_id("fail"),
                         operation_id=op_id,
                         agent_id=agent.agent_id,
-                        phase=DebatePhase.REBUTTAL,
-                        round=current_round,
+                        phase=OrchestrationPhase.REBUTTAL,
+                        round_number=current_round,
                         code="CONFLICTING_MESSAGE_ID",
                         message=f"Rejected duplicate/conflicting message_id '{msg.message_id}'.",
-                        outcome=PhaseOutcome.INVALID_OUTPUT,
+                        outcome=ExecutionStatus.INVALID_OUTPUT,
                     ).model_dump(mode="json")
                 )
-                continue
-            seen_batch_msg_ids.add(msg.message_id)
-            seq += 1
-            validated = validate_argument_message(
-                msg.model_copy(update={"sequence": seq}),
-                expected_phase=DebatePhase.REBUTTAL,
-                expected_round=current_round,
-                expected_speaker_id=agent.agent_id,
-                expected_revision=expected_rev,
-                known_agent_ids=known_agents,
-                candidates=candidates,
-                evidence_store=evidence_store,
-                challenges=all_challenges,
-            )
-            new_messages.append(validated.model_dump(mode="json"))
+            else:
+                seen_batch_msg_ids.add(msg.message_id)
+                seq += 1
+                validated_rec = validate_argument_message(
+                    msg,
+                    expected_phase=DebatePhase.REBUTTAL,
+                    expected_round=current_round,
+                    expected_speaker_id=agent.agent_id,
+                    expected_revision=expected_rev,
+                    known_agent_ids=known_agents,
+                    candidates=candidates,
+                    evidence_store=evidence_store,
+                    challenges=all_challenges,
+                    sequence=seq,
+                )
+                new_messages.append(validated_rec.model_dump(mode="json"))
+                arg = validated_rec.argument
 
-            is_substantive = is_substantive_rebuttal_message(
-                validated,
-                incoming_challenges=incoming_for_agent,
-                comparative_critique_mode=comparative_mode,
-            )
-
-            if is_substantive:
-                substantive_rebuttals_this_round += 1
-                await emitter.emit(
-                    event_type=DebateEventType.REBUTTAL_COMPLETED.value,
-                    round_num=current_round,
-                    phase=DebatePhase.REBUTTAL,
-                    logical_key=f"reb_{validated.message_id}",
-                    agent_id=agent.agent_id,
-                    payload=validated.model_dump(mode="json", by_alias=True),
+                is_substantive = is_substantive_rebuttal_message(
+                    validated_rec,
+                    incoming_challenges=incoming_for_agent,
+                    comparative_critique_mode=comparative_mode,
                 )
 
-                if validated.response_to and validated.response_to in all_challenges:
-                    ch = all_challenges[validated.response_to]
-                    if (
-                        validated.type == ArgumentType.CONCESSION
-                        or validated.requested_action == RequestedAction.CONCEDE
-                        or res.request_concession
-                    ):
-                        ch_updated = ch.model_copy(
-                            update={
-                                "status": "conceded",
-                                "response_message_id": validated.message_id,
-                                "resolution_note": (
-                                    "Target agent issued an evidence-backed concession."
-                                ),
-                            }
-                        )
-                    elif (
-                        validated.requested_action == RequestedAction.REFINE
-                        or res.refinement_requests
-                    ):
-                        ch_updated = ch.model_copy(
-                            update={
-                                "status": "addressed",
-                                "response_message_id": validated.message_id,
-                                "resolution_note": "Target agent requested candidate refinement.",
-                            }
-                        )
-                    else:
-                        ch_updated = ch.model_copy(
-                            update={
-                                "status": "resolved",
-                                "response_message_id": validated.message_id,
-                                "resolution_note": "Addressed with verified rebuttal evidence.",
-                            }
-                        )
-                    all_challenges[ch.challenge_id] = ch_updated
-                    updated_challenges[ch.challenge_id] = ch_updated.model_dump(mode="json")
+                if is_substantive:
+                    substantive_rebuttals_this_round += 1
+                    await emitter.emit(
+                        event_type=DebateEventType.REBUTTAL_COMPLETED.value,
+                        round_num=current_round,
+                        phase=OrchestrationPhase.REBUTTAL,
+                        logical_key=f"reb_{arg.message_id}",
+                        agent_id=agent.agent_id,
+                        payload=validated_rec.model_dump(mode="json", by_alias=True),
+                    )
 
-        for rr in res.round_requests:
+                    wants_refinement = (
+                        arg.requested_action == RequestedAction.REQUEST_REFINEMENT
+                        or arg.argument_type == ArgumentType.REFINEMENT_NOTE
+                    )
+
+                    if arg.response_to_message_id and arg.response_to_message_id in all_challenges:
+                        ch = all_challenges[arg.response_to_message_id]
+                        if (
+                            arg.argument_type == ArgumentType.CONCESSION
+                            or arg.requested_action == RequestedAction.CONCEDE
+                        ):
+                            ch_updated = ch.model_copy(
+                                update={
+                                    "status": "conceded",
+                                    "response_message_id": arg.message_id,
+                                    "resolution_note": (
+                                        "Target agent issued an evidence-backed concession."
+                                    ),
+                                }
+                            )
+                        elif wants_refinement:
+                            ch_updated = ch.model_copy(
+                                update={
+                                    "status": "addressed",
+                                    "response_message_id": arg.message_id,
+                                    "resolution_note": (
+                                        "Target agent requested candidate refinement."
+                                    ),
+                                }
+                            )
+                        else:
+                            ch_updated = ch.model_copy(
+                                update={
+                                    "status": "resolved",
+                                    "response_message_id": arg.message_id,
+                                    "resolution_note": "Addressed with verified rebuttal evidence.",
+                                }
+                            )
+                        all_challenges[ch.challenge_id] = ch_updated
+                        updated_challenges[ch.challenge_id] = ch_updated.model_dump(mode="json")
+
+                    if wants_refinement:
+                        parent_cid = _agent_default_candidate_id(agent.agent_id, state, candidates)
+                        if parent_cid is not None:
+                            ref_id = f"ref_{arg.message_id}"
+                            if ref_id not in seen_ref_req_ids:
+                                seen_ref_req_ids.add(ref_id)
+                                ch_refs = (
+                                    [arg.response_to_message_id]
+                                    if arg.response_to_message_id
+                                    and arg.response_to_message_id in all_challenges
+                                    else []
+                                )
+                                new_refinement_reqs.append(
+                                    RefinementRequest(
+                                        request_id=ref_id,
+                                        agent_id=agent.agent_id,
+                                        round_number=current_round,
+                                        parent_candidate_id=parent_cid,
+                                        challenge_ids=ch_refs,
+                                        reason=arg.summary,
+                                    ).model_dump(mode="json")
+                                )
+
+        if res.round_request is not None:
+            rr = res.round_request
             if (
                 rr.agent_id == agent.agent_id
-                and rr.round == current_round
+                and rr.round_number == current_round
                 and rr.request_id not in seen_round_req_ids
             ):
                 seen_round_req_ids.add(rr.request_id)
                 new_round_reqs.append(rr.model_dump(mode="json"))
-
-        for ref in res.refinement_requests:
-            if (
-                ref.agent_id == agent.agent_id
-                and ref.round == current_round
-                and ref.request_id not in seen_ref_req_ids
-            ):
-                seen_ref_req_ids.add(ref.request_id)
-                new_refinement_reqs.append(ref.model_dump(mode="json"))
 
     rebuttal_ok_now = bool(state.get("rebuttal_satisfied", False)) or (
         substantive_rebuttals_this_round > 0

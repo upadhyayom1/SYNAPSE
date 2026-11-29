@@ -2,26 +2,32 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from app.schemas.agent import DebatePhase, PhaseBudgetAllocation, ResourceUsage
-from app.schemas.common import stable_digest
-from app.schemas.debate import BudgetLedger, ExecutionBudgets, OperationReservation
+from app.schemas.agent import ExecutionBudget, UsageMetrics
+from app.schemas.common import DebatePhase, stable_digest, utc_now
+from app.schemas.orchestration import (
+    BudgetLedger,
+    ExecutionBudgets,
+    OperationReservation,
+    OrchestrationPhase,
+)
 
 
 def make_operation_id(
     session_id: str,
     attempt: int,
-    phase: DebatePhase,
+    phase: DebatePhase | OrchestrationPhase | str,
     round_num: int,
     agent_id: str,
     qualifier: str = "",
 ) -> str:
     """Create a deterministic stable operation ID for retry-safe execution."""
+    phase_str = phase.value if hasattr(phase, "value") else str(phase)
     suffix = stable_digest(
-        session_id, attempt, phase.value, round_num, agent_id, qualifier, length=10
+        session_id, attempt, phase_str, round_num, agent_id, qualifier, length=10
     )
-    return f"op_{phase.value}_r{round_num}_{agent_id}_{suffix}"
+    return f"op_{phase_str}_r{round_num}_{agent_id}_{suffix}"
 
 
 def _sum_optional_tokens(current: int | None, added: int | None) -> int | None:
@@ -59,6 +65,20 @@ def available_model_calls(
     )
     remaining = budgets.max_total_model_calls - total_committed_model_calls(ledger) - judge_reserve
     return max(0, remaining)
+
+
+def compute_phase_model_allowance(
+    ledger: BudgetLedger,
+    budgets: ExecutionBudgets,
+    *,
+    agent_count: int,
+    desired_max: int = 3,
+    reserve_judge_calls: bool = True,
+) -> int:
+    """Compute a fair per-agent model call reservation cap for parallel dispatch."""
+    rem_global = available_model_calls(ledger, budgets, reserve_judge_calls=reserve_judge_calls)
+    fair_share = max(1, rem_global // max(1, agent_count))
+    return max(1, min(desired_max, budgets.max_agent_model_calls, fair_share))
 
 
 def available_tool_calls(ledger: BudgetLedger, budgets: ExecutionBudgets) -> int:
@@ -114,14 +134,23 @@ def check_token_budget_ok(ledger: BudgetLedger, budgets: ExecutionBudgets) -> bo
     return ledger.consumed_total_tokens < budgets.max_total_tokens
 
 
+def _compute_token_cap(ledger: BudgetLedger, budgets: ExecutionBudgets) -> int:
+    if budgets.max_total_tokens is None:
+        return 16000
+    remaining = budgets.max_total_tokens - (ledger.consumed_total_tokens or 0)
+    return max(0, min(200000, remaining))
+
+
 def reserve_phase_allocations(
     ledger: BudgetLedger,
     budgets: ExecutionBudgets,
     requests: list[tuple[str, str, int, int, int]],
     *,
-    timeout_s: float,
+    timeout_s: float | None = None,
+    deadline_utc: datetime | None = None,
+    max_repair_attempts: int = 1,
     reserve_judge_calls: bool = True,
-) -> tuple[BudgetLedger, dict[str, PhaseBudgetAllocation], list[str]]:
+) -> tuple[BudgetLedger, dict[str, ExecutionBudget], list[str]]:
     """
     Atomically reserve budgets for a parallel phase before fan-out.
 
@@ -129,26 +158,36 @@ def reserve_phase_allocations(
     Returns `(updated_ledger, allocations_by_op_id, rejected_reasons)`.
     """
     updated = ledger.model_copy(deep=True)
-    allocations: dict[str, PhaseBudgetAllocation] = {}
+    allocations: dict[str, ExecutionBudget] = {}
     rejected: list[str] = []
 
     if not check_token_budget_ok(updated, budgets):
         return updated, allocations, ["Token budget exhausted."]
+
+    token_cap = _compute_token_cap(updated, budgets)
+    if budgets.max_total_tokens is not None and token_cap < 256:
+        return (
+            updated,
+            allocations,
+            ["Remaining token budget below minimum invocation floor (256)."],
+        )
+
+    effective_deadline = deadline_utc
+    if effective_deadline is None and timeout_s is not None:
+        effective_deadline = utc_now() + timedelta(seconds=timeout_s)
+    bounded_repairs = max(0, min(3, max_repair_attempts))
 
     for op_id, agent_id, want_model, want_tool, want_refine in requests:
         if op_id in updated.reconciled_operations:
             continue
         if op_id in updated.active_reservations:
             res = updated.active_reservations[op_id]
-            allocations[op_id] = PhaseBudgetAllocation(
-                max_model_calls=res.model_calls,
-                max_tool_calls=res.tool_calls,
-                max_tokens=(
-                    max(1, budgets.max_total_tokens - (updated.consumed_total_tokens or 0))
-                    if budgets.max_total_tokens is not None
-                    else None
-                ),
-                timeout_s=timeout_s,
+            allocations[op_id] = ExecutionBudget(
+                max_model_calls=max(1, min(20, res.model_calls)),
+                max_tool_calls=max(1, min(30, res.tool_calls)),
+                max_tokens=max(256, token_cap),
+                max_repair_attempts=bounded_repairs,
+                deadline_utc=effective_deadline,
             )
             continue
 
@@ -156,7 +195,7 @@ def reserve_phase_allocations(
             updated, budgets, reserve_judge_calls=reserve_judge_calls
         )
         ag_model = agent_remaining_model_calls(updated, budgets, agent_id)
-        grant_model = min(want_model, glob_model, ag_model)
+        grant_model = min(want_model, glob_model, ag_model, 20)
 
         if grant_model < 1:
             rejected.append(
@@ -167,7 +206,13 @@ def reserve_phase_allocations(
 
         glob_tool = available_tool_calls(updated, budgets)
         ag_tool = agent_remaining_tool_calls(updated, budgets, agent_id)
-        grant_tool = min(want_tool, glob_tool, ag_tool)
+        grant_tool = min(want_tool, glob_tool, ag_tool, 30)
+        if want_tool > 0 and grant_tool < 1:
+            rejected.append(
+                f"Insufficient tool-call budget for agent '{agent_id}' "
+                f"(global={glob_tool}, agent={ag_tool})."
+            )
+            continue
 
         grant_refine = 0
         if want_refine > 0:
@@ -190,15 +235,12 @@ def reserve_phase_allocations(
             tool_calls=grant_tool,
             refinements=grant_refine,
         )
-        allocations[op_id] = PhaseBudgetAllocation(
+        allocations[op_id] = ExecutionBudget(
             max_model_calls=grant_model,
-            max_tool_calls=grant_tool,
-            max_tokens=(
-                max(1, budgets.max_total_tokens - (updated.consumed_total_tokens or 0))
-                if budgets.max_total_tokens is not None
-                else None
-            ),
-            timeout_s=timeout_s,
+            max_tool_calls=max(1, grant_tool),
+            max_tokens=max(256, token_cap),
+            max_repair_attempts=bounded_repairs,
+            deadline_utc=effective_deadline,
         )
 
     return updated, allocations, rejected
@@ -209,7 +251,9 @@ def reconcile_operation_usage(
     *,
     operation_id: str,
     agent_id: str,
-    usage: ResourceUsage,
+    usage: UsageMetrics,
+    failed_model_calls: int = 0,
+    failed_tool_calls: int = 0,
     is_refinement: bool = False,
     is_judge: bool = False,
 ) -> BudgetLedger:
@@ -225,9 +269,9 @@ def reconcile_operation_usage(
         updated.reserved_refinements = max(0, updated.reserved_refinements - res.refinements)
 
     updated.consumed_model_calls += usage.model_calls
-    updated.failed_model_calls += usage.failed_model_calls
+    updated.failed_model_calls += failed_model_calls
     updated.consumed_tool_calls += usage.tool_calls
-    updated.failed_tool_calls += usage.failed_tool_calls
+    updated.failed_tool_calls += failed_tool_calls
 
     if is_judge:
         updated.consumed_judge_calls += usage.model_calls

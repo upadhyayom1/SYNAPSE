@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 from app.evaluation.claims import validate_claim_against_evidence
-from app.schemas.agent import (
+from app.schemas.common import DebatePhase, stable_digest
+from app.schemas.debate import (
     AgentProposal,
     Argument,
     ArgumentType,
-    ChallengeRecord,
-    DebatePhase,
+    Claim,
     RequestedAction,
 )
-from app.schemas.common import stable_digest
-from app.schemas.debate import DebateConfig, ExperimentMode
-from app.schemas.evidence import Claim, ClaimStatus, EvidenceRecord
-from app.schemas.navigation import PathOutcome, PathResult, VerificationResult
+from app.schemas.evidence import EvidenceRecord
+from app.schemas.navigation import (
+    PathResultAdapter,
+    PathSearchStatus,
+    VerificationResultAdapter,
+)
+from app.schemas.orchestration import (
+    ChallengeRecord,
+    DebateConfig,
+    ExperimentMode,
+    RecordedArgument,
+)
 
 
 def validate_debate_config_runtime(config: DebateConfig) -> tuple[list[str], list[str]]:
@@ -26,10 +34,13 @@ def validate_debate_config_runtime(config: DebateConfig) -> tuple[list[str], lis
     errors: list[str] = []
     warnings: list[str] = []
 
-    if config.mission.environment_revision != config.environment.revision:
+    if (
+        config.mission_constraints.environment_revision
+        != config.environment_summary.environment_revision
+    ):
         errors.append(
-            f"Mission revision ({config.mission.environment_revision}) != "
-            f"environment revision ({config.environment.revision})."
+            f"Mission revision ({config.mission_constraints.environment_revision}) != "
+            f"environment revision ({config.environment_summary.environment_revision})."
         )
 
     agent_ids = [a.agent_id for a in config.agents]
@@ -61,46 +72,50 @@ def validate_debate_config_runtime(config: DebateConfig) -> tuple[list[str], lis
 
 def is_substantive_proposal(
     proposal: AgentProposal | None,
-    candidate: PathResult | None,
-    verification: VerificationResult | None,
+    candidate: PathResultAdapter | None,
+    verification: VerificationResultAdapter | None,
     *,
     expected_revision: int,
 ) -> tuple[bool, str]:
     """
     Check whether a proposal is substantive under Member 2 policy.
 
-    A substantive proposal has either a verified route candidate (`found` + valid verification
-    at current revision) OR a documented tool-proven inability (`infeasible` with proof/evidence)
-    backed by actual navigation evidence from Member 3.
+    A substantive proposal has either a verified route candidate (`found` + verification
+    at current revision) OR a tool-proven `infeasible` navigation outcome backed by
+    authoritative navigation evidence from Member 3.
     """
     if proposal is None:
         return False, "Missing proposal payload."
     if proposal.environment_revision != expected_revision:
         return False, "Proposal environment_revision mismatch."
-    if candidate is None or verification is None:
-        if proposal.infeasible_proven and proposal.evidence_ids:
-            return True, "Tool-proven infeasibility documented."
-        return False, "Proposal lacks an authoritative navigation PathResult/VerificationResult."
+    if candidate is None:
+        return False, "Proposal lacks an authoritative navigation PathResultAdapter."
     if candidate.environment_revision != expected_revision:
         return False, "Candidate environment_revision mismatch."
-    if verification.environment_revision != expected_revision:
-        return False, "Verification environment_revision mismatch."
-    if (
-        candidate.outcome == PathOutcome.FOUND
-        and candidate.verification.evidence_id == verification.evidence_id
-    ):
+
+    if candidate.status == PathSearchStatus.FOUND:
+        if verification is None or candidate.verification is None:
+            return False, "Found candidate lacks authoritative VerificationResultAdapter."
+        if verification.environment_revision != expected_revision:
+            return False, "Verification environment_revision mismatch."
+        if candidate.verification.evidence_id != verification.evidence_id:
+            return False, "Candidate verification evidence_id mismatch."
         return True, "Substantive navigation candidate with authoritative verification."
-    if candidate.outcome == PathOutcome.INFEASIBLE and candidate.planner_proof_infeasible:
-        return True, "Tool-proven infeasible navigation outcome."
-    return False, f"Candidate outcome '{candidate.outcome.value}' is not substantive."
+
+    if candidate.status == PathSearchStatus.INFEASIBLE:
+        if verification is not None or candidate.verification is not None or proposal.evidence_ids:
+            return True, "Tool-proven infeasible navigation outcome."
+        return False, "Infeasible outcome lacks verification/evidence linkage."
+
+    return False, f"Candidate status '{candidate.status.value}' is not substantive."
 
 
-def compute_identical_path_groups(candidates: dict[str, PathResult]) -> list[list[str]]:
+def compute_identical_path_groups(candidates: dict[str, PathResultAdapter]) -> list[list[str]]:
     """Group candidate IDs that share an identical path_hash (for honest reporting)."""
     by_hash: dict[str, list[str]] = {}
     for cid in sorted(candidates):
         cand = candidates[cid]
-        if cand.outcome == PathOutcome.FOUND and cand.path:
+        if cand.status == PathSearchStatus.FOUND and cand.path and cand.path_hash:
             by_hash.setdefault(cand.path_hash, []).append(cid)
     return [group for group in by_hash.values() if len(group) > 1]
 
@@ -113,29 +128,28 @@ def validate_argument_message(
     expected_speaker_id: str,
     expected_revision: int,
     known_agent_ids: set[str],
-    candidates: dict[str, PathResult],
+    candidates: dict[str, PathResultAdapter],
     evidence_store: dict[str, EvidenceRecord],
     challenges: dict[str, ChallengeRecord] | None = None,
-) -> Argument:
-    """Validate provenance, references, and claims on a public Argument record."""
+    sequence: int = 0,
+) -> RecordedArgument:
+    """Validate provenance, references, and claims on a public Member 1 Argument record."""
     issues: list[str] = []
 
     if msg.speaker_id != expected_speaker_id or msg.speaker_id not in known_agent_ids:
         issues.append(f"Invalid speaker_id '{msg.speaker_id}' (expected '{expected_speaker_id}').")
     if msg.phase != expected_phase:
         issues.append(f"Phase mismatch '{msg.phase.value}' != '{expected_phase.value}'.")
-    if msg.round != expected_round:
-        issues.append(f"Round mismatch {msg.round} != {expected_round}.")
-    if msg.environment_revision != expected_revision:
-        issues.append(f"Revision mismatch {msg.environment_revision} != {expected_revision}.")
+    if msg.round_number != expected_round:
+        issues.append(f"Round mismatch {msg.round_number} != {expected_round}.")
 
     is_human_challenge_reply = (
         msg.target_agent_id is not None
         and msg.target_agent_id.startswith("human:")
-        and msg.response_to is not None
+        and msg.response_to_message_id is not None
         and challenges is not None
-        and msg.response_to in challenges
-        and challenges[msg.response_to].challenger_agent_id == msg.target_agent_id
+        and msg.response_to_message_id in challenges
+        and challenges[msg.response_to_message_id].challenger_agent_id == msg.target_agent_id
     )
     if (
         msg.target_agent_id is not None
@@ -150,17 +164,20 @@ def validate_argument_message(
             issues.append(f"Unknown or stale target_candidate_id '{msg.target_candidate_id}'.")
 
     if (
-        msg.response_to is not None
+        msg.response_to_message_id is not None
         and challenges is not None
-        and msg.type
+        and msg.argument_type
         in (
             ArgumentType.REBUTTAL,
-            ArgumentType.COUNTERARGUMENT,
             ArgumentType.CONCESSION,
-            ArgumentType.CLARIFICATION,
+            ArgumentType.REFINEMENT_NOTE,
         )
-    ) and msg.response_to not in challenges:
-        issues.append(f"response_to references unknown challenge_id '{msg.response_to}'.")
+        and msg.response_to_message_id not in challenges
+    ):
+        issues.append(
+            "response_to_message_id references unknown challenge_id "
+            f"'{msg.response_to_message_id}'."
+        )
 
     valid_ev_ids: list[str] = []
     for ev_id in msg.evidence_ids:
@@ -179,46 +196,43 @@ def validate_argument_message(
             evidence_store,
             expected_revision=expected_revision,
         )
-        if checked.status != ClaimStatus.VALIDATED:
+        if checked.verified is not True:
             rejected_claims += 1
         validated_claims.append(checked)
 
+    cleaned_claims_msg = msg.model_copy(update={"claims": validated_claims})
+
     if issues:
-        return msg.model_copy(
-            update={
-                "claims": validated_claims,
-                "status": "rejected",
-                "rejection_reason": "; ".join(issues),
-            }
+        return RecordedArgument(
+            argument=cleaned_claims_msg,
+            status="rejected",
+            rejection_reason="; ".join(issues),
+            sequence=sequence,
         )
 
     if validated_claims and rejected_claims == len(validated_claims):
-        return msg.model_copy(
-            update={
-                "claims": validated_claims,
-                "status": "quarantined",
-                "rejection_reason": "All structured claims failed canonical evidence validation.",
-            }
+        return RecordedArgument(
+            argument=cleaned_claims_msg,
+            status="quarantined",
+            rejection_reason="All structured claims failed canonical evidence validation.",
+            sequence=sequence,
         )
 
-    return msg.model_copy(
-        update={
-            "claims": validated_claims,
-            "evidence_ids": valid_ev_ids,
-            "status": "accepted",
-            "rejection_reason": (
-                f"{rejected_claims} unsupported claim(s) quarantined."
-                if rejected_claims > 0
-                else None
-            ),
-        }
+    cleaned_msg = cleaned_claims_msg.model_copy(update={"evidence_ids": valid_ev_ids})
+    return RecordedArgument(
+        argument=cleaned_msg,
+        status="accepted",
+        rejection_reason=(
+            f"{rejected_claims} unsupported claim(s) quarantined." if rejected_claims > 0 else None
+        ),
+        sequence=sequence,
     )
 
 
 def compute_issue_signature(challenge: ChallengeRecord) -> str:
     """Compute a deterministic signature to prevent duplicate endless challenges."""
     claim_keys = sorted(
-        f"{c.metric_key}:{c.relation.value}:{c.candidate_id}" for c in challenge.claims
+        f"{c.metric_name}:{c.target_candidate_id}:{c.claimed_value}" for c in challenge.claims
     )
     return stable_digest(
         challenge.challenger_agent_id,
@@ -237,9 +251,9 @@ def validate_challenge_record(
     expected_challenger_id: str,
     expected_revision: int,
     known_agent_ids: set[str],
-    candidates: dict[str, PathResult],
+    candidates: dict[str, PathResultAdapter],
     evidence_store: dict[str, EvidenceRecord],
-    existing_messages: dict[str, Argument],
+    existing_messages: dict[str, RecordedArgument],
     existing_challenges: dict[str, ChallengeRecord],
 ) -> tuple[ChallengeRecord, bool, str | None]:
     """
@@ -257,8 +271,8 @@ def validate_challenge_record(
         errors.append(f"Target agent '{challenge.target_agent_id}' does not exist.")
     if challenge.target_agent_id == challenge.challenger_agent_id:
         errors.append("An agent cannot challenge itself.")
-    if challenge.round != expected_round:
-        errors.append(f"Challenge round {challenge.round} != {expected_round}.")
+    if challenge.round_number != expected_round:
+        errors.append(f"Challenge round {challenge.round_number} != {expected_round}.")
     if challenge.environment_revision != expected_revision:
         errors.append(
             f"Challenge revision {challenge.environment_revision} != {expected_revision}."
@@ -297,7 +311,7 @@ def validate_challenge_record(
         )
         validated_claims.append(checked)
 
-    if validated_claims and all(c.status != ClaimStatus.VALIDATED for c in validated_claims):
+    if validated_claims and all(c.verified is not True for c in validated_claims):
         errors.append("All challenge claims failed canonical evidence verification.")
 
     sig = challenge.issue_signature or compute_issue_signature(challenge)
@@ -305,7 +319,8 @@ def validate_challenge_record(
         for prev in existing_challenges.values():
             if prev.challenge_id != challenge.challenge_id and prev.issue_signature == sig:
                 errors.append(
-                    f"Duplicate challenge signature '{sig}' already recorded in round {prev.round}."
+                    f"Duplicate challenge signature '{sig}' already recorded in "
+                    f"round {prev.round_number}."
                 )
                 break
 
@@ -338,33 +353,41 @@ def validate_challenge_record(
 
 
 def is_substantive_rebuttal_message(
-    msg: Argument,
+    record: RecordedArgument | Argument,
     *,
     incoming_challenges: dict[str, ChallengeRecord],
     comparative_critique_mode: bool,
 ) -> bool:
     """
-    Determine whether an Argument satisfies the substantive rebuttal requirement.
+    Determine whether a rebuttal Argument satisfies the substantive rebuttal requirement.
 
     Generic statements lacking target linkage and verified evidence do NOT qualify.
     """
-    if msg.status == "rejected":
-        return False
+    if isinstance(record, RecordedArgument):
+        if record.status == "rejected":
+            return False
+        msg = record.argument
+    else:
+        msg = record
+
     if not msg.summary.strip():
         return False
 
-    has_valid_claim = any(c.status == ClaimStatus.VALIDATED for c in msg.claims)
+    has_valid_claim = any(c.verified is True for c in msg.claims)
     has_evidence = len(msg.evidence_ids) > 0
 
     if incoming_challenges:
-        if msg.response_to is None or msg.response_to not in incoming_challenges:
+        if (
+            msg.response_to_message_id is None
+            or msg.response_to_message_id not in incoming_challenges
+        ):
             return False
-        target_ch = incoming_challenges[msg.response_to]
+        target_ch = incoming_challenges[msg.response_to_message_id]
         if msg.speaker_id != target_ch.target_agent_id:
             return False
-        if msg.type == ArgumentType.CONCESSION or msg.requested_action in (
+        if msg.argument_type == ArgumentType.CONCESSION or msg.requested_action in (
             RequestedAction.CONCEDE,
-            RequestedAction.REFINE,
+            RequestedAction.REQUEST_REFINEMENT,
         ):
             return bool(msg.summary.strip())
         return has_valid_claim or has_evidence

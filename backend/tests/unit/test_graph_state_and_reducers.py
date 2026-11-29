@@ -20,23 +20,22 @@ from app.orchestration.reducers import (
     merge_interventions,
 )
 from app.orchestration.validation import validate_debate_config_runtime
-from app.schemas.agent import (
-    Argument,
-    ArgumentType,
-    ChallengeRecord,
-    DebatePhase,
-    ResourceUsage,
-)
-from app.schemas.common import utc_now
-from app.schemas.debate import BudgetLedger, DebateConfig, ExecutionBudgets
+from app.schemas.agent import UsageMetrics
+from app.schemas.common import DebatePhase, ObjectiveType, utc_now
+from app.schemas.debate import Argument, ArgumentType
 from app.schemas.judge import JudgeConfig, JudgeWeights
-from app.schemas.navigation import ObjectiveType
+from app.schemas.orchestration import (
+    BudgetLedger,
+    ChallengeRecord,
+    DebateConfig,
+    ExecutionBudgets,
+    RecordedArgument,
+)
 from tests.fixtures.scenarios import (
     make_agents,
     make_debate_config,
-    make_environment,
-    make_mission,
-    make_robot,
+    make_environment_summary,
+    make_mission_constraints,
 )
 
 
@@ -48,17 +47,15 @@ def test_dynamic_agent_counts_and_invalid_configurations() -> None:
         assert errors == []
         assert len(cfg.agents) == count
 
-    env = make_environment()
-    robot = make_robot()
-    mission = make_mission(env)
+    env = make_environment_summary()
+    mission = make_mission_constraints(env)
 
     # Single agent disallowed in competitive debate
     with pytest.raises(ValidationError, match="within"):
         DebateConfig(
             session_id="s_bad_1",
-            environment=env,
-            robot=robot,
-            mission=mission,
+            environment_summary=env,
+            mission_constraints=mission,
             agents=make_agents(1),
         )
 
@@ -68,9 +65,8 @@ def test_dynamic_agent_counts_and_invalid_configurations() -> None:
     with pytest.raises(ValidationError, match="unique"):
         DebateConfig(
             session_id="s_dup",
-            environment=env,
-            robot=robot,
-            mission=mission,
+            environment_summary=env,
+            mission_constraints=mission,
             agents=dup_agents,
         )
 
@@ -79,9 +75,8 @@ def test_dynamic_agent_counts_and_invalid_configurations() -> None:
     with pytest.raises(ValidationError, match="environment_revision"):
         DebateConfig(
             session_id="s_rev",
-            environment=env,
-            robot=robot,
-            mission=bad_mission,
+            environment_summary=env,
+            mission_constraints=bad_mission,
             agents=make_agents(2),
         )
 
@@ -122,36 +117,40 @@ def test_reducers_idempotency_and_conflict_rejection() -> None:
 
 def test_message_reducer_deduplication_conflict_and_deterministic_ordering() -> None:
     """Append-only message reducer orders deterministically regardless of insertion order."""
-    m2 = Argument(
-        message_id="m2",
-        round=1,
-        phase=DebatePhase.REBUTTAL,
-        speaker_id="b",
-        type=ArgumentType.REBUTTAL,
-        summary="Rebuttal",
-        environment_revision=1,
+    m2 = RecordedArgument(
+        argument=Argument(
+            message_id="m2",
+            session_id="s1",
+            round_number=1,
+            phase=DebatePhase.REBUTTAL,
+            speaker_id="b",
+            speaker_name="Agent B",
+            argument_type=ArgumentType.REBUTTAL,
+            summary="Rebuttal",
+        ),
         sequence=2,
     ).model_dump(mode="json")
-    m1 = Argument(
-        message_id="m1",
-        round=1,
-        phase=DebatePhase.ARGUMENT,
-        speaker_id="a",
-        type=ArgumentType.ARGUMENT,
-        summary="Argument",
-        environment_revision=1,
+    m1 = RecordedArgument(
+        argument=Argument(
+            message_id="m1",
+            session_id="s1",
+            round_number=1,
+            phase=DebatePhase.ARGUMENT,
+            speaker_id="a",
+            speaker_name="Agent A",
+            argument_type=ArgumentType.ARGUMENT,
+            summary="Argument",
+        ),
         sequence=1,
     ).model_dump(mode="json")
 
-    # Insert out of order
     ordered = merge_append_messages([m2], [m1])
-    assert [m["message_id"] for m in ordered] == ["m1", "m2"]
+    assert [m["argument"]["message_id"] for m in ordered] == ["m1", "m2"]
 
-    # Idempotent replay
     assert merge_append_messages(ordered, [m1]) == ordered
 
-    # Conflict rejected
-    m1_bad = dict(m1, summary="Tampered argument")
+    m1_bad = dict(m1)
+    m1_bad["argument"] = dict(m1["argument"], summary="Tampered argument")
     with pytest.raises(StateConflictError):
         merge_append_messages(ordered, [m1_bad])
 
@@ -160,7 +159,7 @@ def test_challenge_and_intervention_reducers_protect_immutable_fields() -> None:
     """Challenge and intervention reducers allow lifecycle transitions but reject mutation."""
     ch = ChallengeRecord(
         challenge_id="ch_1",
-        round=1,
+        round_number=1,
         challenger_agent_id="a1",
         target_agent_id="a2",
         explanation="Check clearance",
@@ -204,7 +203,6 @@ def test_budget_reservation_single_reconciliation_and_missing_tokens() -> None:
     op2 = make_operation_id("s1", 1, DebatePhase.PROPOSAL, 0, "a2")
     op3 = make_operation_id("s1", 1, DebatePhase.PROPOSAL, 0, "a3")
 
-    # Non-judge available = 6 - 2 = 4; requesting 2 each only grants op1 and op2
     ledger, allocs, rejected = reserve_phase_allocations(
         ledger,
         budgets,
@@ -216,20 +214,17 @@ def test_budget_reservation_single_reconciliation_and_missing_tokens() -> None:
     assert len(rejected) == 1
     assert ledger.reserved_model_calls == 4
 
-    # Reconcile op1 with unavailable tokens -> tokens remain None / False
-    u1 = ResourceUsage(model_calls=1, tool_calls=1, tokens_available=False)
+    u1 = UsageMetrics(model_calls=1, tool_calls=1)
     ledger = reconcile_operation_usage(ledger, operation_id=op1, agent_id="a1", usage=u1)
     assert ledger.consumed_model_calls == 1
     assert ledger.reserved_model_calls == 2
     assert ledger.tokens_available is False
     assert ledger.consumed_total_tokens is None
 
-    # Replaying reconciliation for same op1 is idempotent
     ledger_replay = reconcile_operation_usage(ledger, operation_id=op1, agent_id="a1", usage=u1)
     assert ledger_replay.consumed_model_calls == 1
     assert ledger_replay.reconciled_operations == [op1]
 
-    # Insufficient total budget rejected at runtime config check
     bad_cfg = make_debate_config(
         agent_count=3,
         budgets=ExecutionBudgets(

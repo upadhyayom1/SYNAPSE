@@ -10,17 +10,19 @@ from langgraph.types import Send
 
 from app.evaluation.ranking import evaluate_candidates
 from app.orchestration.budgets import (
+    compute_phase_model_allowance,
     make_operation_id,
     reconcile_operation_usage,
     reserve_phase_allocations,
 )
 from app.orchestration.nodes.common import (
+    build_agent_phase_request,
     build_emitter,
     build_public_snapshot,
     check_boundary_control,
     emitter_state_patch,
-    invoke_agent_safely,
-    worker_staging_patch,
+    execute_worker_phase,
+    scope_tool_records,
 )
 from app.orchestration.state import (
     DebateGraphState,
@@ -29,26 +31,18 @@ from app.orchestration.state import (
     parse_ledger,
 )
 from app.orchestration.validation import validate_argument_message
-from app.schemas.agent import (
-    AgentErrorInfo,
-    AgentPhaseRequest,
-    AgentPhaseResult,
-    DebatePhase,
-    PhaseOutcome,
-)
-from app.schemas.common import new_id, utc_now
-from app.schemas.debate import AgentFailureRecord, DebateRound, StopReason
+from app.schemas.agent import SafeAgentError
+from app.schemas.common import DebatePhase, ExecutionStatus, new_id, utc_now
+from app.schemas.debate import AgentPhaseResult
 from app.schemas.events import DebateEventType
 from app.schemas.evidence import EvidenceRecord
-from app.schemas.navigation import PathResult
-
-ARGUMENT_ALLOWED_TOOLS = [
-    "get_environment",
-    "get_constraints",
-    "compare_paths",
-    "get_agent_proposal",
-    "request_rebuttal",
-]
+from app.schemas.navigation import PathResultAdapter
+from app.schemas.orchestration import (
+    AgentFailureRecord,
+    DebateRound,
+    OrchestrationPhase,
+    StopReason,
+)
 
 
 async def round_start_node(
@@ -60,8 +54,9 @@ async def round_start_node(
     new_round = state["round"] + 1
     now = utc_now()
 
-    # Record best eligible score prior to this round for material improvement tracking
-    candidates = {k: PathResult.model_validate(v) for k, v in state.get("candidates", {}).items()}
+    candidates = {
+        k: PathResultAdapter.model_validate(v) for k, v in state.get("candidates", {}).items()
+    }
     evidence_store = {
         k: EvidenceRecord.model_validate(v) for k, v in state.get("evidence", {}).items()
     }
@@ -69,7 +64,8 @@ async def round_start_node(
         candidates,
         evidence_store,
         config.judge,
-        expected_revision=config.environment.revision,
+        expected_revision=config.environment_summary.environment_revision,
+        environment_summary=config.environment_summary,
     )
     current_best = (
         eval_summary.ranked_candidates[0].total_score if eval_summary.ranked_candidates else None
@@ -80,7 +76,7 @@ async def round_start_node(
     abort, ctrl_patch = await check_boundary_control(
         updated_state,  # type: ignore[arg-type]
         runtime,
-        phase=DebatePhase.ARGUMENT,
+        phase=OrchestrationPhase.ARGUMENT,
     )
     if abort:
         ctrl_patch["round"] = new_round
@@ -90,15 +86,15 @@ async def round_start_node(
     await emitter.emit(
         event_type=DebateEventType.ROUND_STARTED.value,
         round_num=new_round,
-        phase=DebatePhase.ARGUMENT,
+        phase=OrchestrationPhase.ARGUMENT,
         logical_key=f"round_start_{new_round}",
         payload={"round": new_round, "maxRounds": config.budgets.max_rounds},
     )
 
-    round_rec = DebateRound(round=new_round, started_at=now)
+    round_rec = DebateRound(round_number=new_round, started_at=now)
     patch: dict[str, Any] = {
         "round": new_round,
-        "phase": DebatePhase.ARGUMENT.value,
+        "phase": OrchestrationPhase.ARGUMENT.value,
         "active_round_started_at": now.isoformat(),
         "prev_best_score": state.get("last_best_score"),
         "last_best_score": current_best,
@@ -122,16 +118,24 @@ async def argument_dispatch_node(
     abort, ctrl_patch = await check_boundary_control(
         state,
         runtime,
-        phase=DebatePhase.ARGUMENT,
+        phase=OrchestrationPhase.ARGUMENT,
     )
     if abort:
         return ctrl_patch
 
     config = parse_config(state)
     ledger = parse_ledger(state)
+    deadline_dt = datetime.fromisoformat(state["deadline_at"])
     active_ids = set(state.get("initial_proposals", {}).keys())
     active_agents = [a for a in config.agents if a.agent_id in active_ids] or list(config.agents)
 
+    want_model = compute_phase_model_allowance(
+        ledger,
+        config.budgets,
+        agent_count=len(active_agents),
+        desired_max=3,
+        reserve_judge_calls=True,
+    )
     requests_spec = [
         (
             make_operation_id(
@@ -142,8 +146,8 @@ async def argument_dispatch_node(
                 agent.agent_id,
             ),
             agent.agent_id,
-            1,
-            min(2, config.budgets.max_agent_tool_calls),
+            want_model,
+            max(1, min(3, config.budgets.max_agent_tool_calls)),
             0,
         )
         for agent in active_agents
@@ -153,7 +157,7 @@ async def argument_dispatch_node(
         ledger,
         config.budgets,
         requests_spec,
-        timeout_s=config.budgets.per_call_timeout_s,
+        deadline_utc=deadline_dt,
         reserve_judge_calls=True,
     )
 
@@ -171,7 +175,7 @@ async def argument_dispatch_node(
 
     ctrl_patch.update(
         {
-            "phase": DebatePhase.ARGUMENT.value,
+            "phase": OrchestrationPhase.ARGUMENT.value,
             "budget_ledger": updated_ledger.model_dump(mode="json"),
             "pending_refinement_targets": {
                 op_id: alloc.model_dump(mode="json") for op_id, alloc in allocations.items()
@@ -193,8 +197,7 @@ def fan_out_arguments(state: DebateGraphState) -> list[Send] | str:
 
     config = parse_config(state)
     allocations = state.get("pending_refinement_targets", {})
-    deadline_dt = datetime.fromisoformat(state["deadline_at"])
-    proposals, candidates, evidence, messages, challenges = build_public_snapshot(state)
+    proposals_by_agent, candidates_by_id, evidence_catalog, _ = build_public_snapshot(state)
     active_ids = set(state.get("initial_proposals", {}).keys())
     active_agents = [a for a in config.agents if a.agent_id in active_ids] or list(config.agents)
 
@@ -211,28 +214,24 @@ def fan_out_arguments(state: DebateGraphState) -> list[Send] | str:
         if alloc_raw is None:
             continue
 
-        req = AgentPhaseRequest(
-            session_id=config.session_id,
-            attempt=config.attempt,
-            round=state["round"],
-            phase=DebatePhase.ARGUMENT,
-            operation_id=op_id,
-            environment=config.environment,
-            robot=config.robot,
-            mission=config.mission,
+        req = build_agent_phase_request(
+            config=config,
             agent=agent,
-            visible_proposals=proposals,
-            visible_candidates=candidates,
-            visible_evidence=evidence,
-            visible_messages=messages,
-            visible_challenges=challenges,
-            incoming_challenges=[],
-            identical_path_groups=list(state.get("identical_path_groups", [])),
-            allowed_tools=list(ARGUMENT_ALLOWED_TOOLS),
+            phase=DebatePhase.ARGUMENT,
+            round_number=state["round"],
+            operation_id=op_id,
             budget=alloc_raw,
-            deadline_at=deadline_dt,
+            proposals_by_agent=proposals_by_agent,
+            candidates_by_id=candidates_by_id,
+            evidence_catalog=evidence_catalog,
         )
-        sends.append(Send("argument_worker", {"request": req.model_dump(mode="json")}))
+        timeout_s = min(config.budgets.per_call_timeout_s, agent.model_profile.timeout_s)
+        sends.append(
+            Send(
+                "argument_worker",
+                {"request": req.model_dump(mode="json"), "call_timeout_s": timeout_s},
+            )
+        )
 
     if not sends:
         return "evaluation"
@@ -244,15 +243,7 @@ async def argument_worker_node(
     runtime: Runtime[GraphRuntimeContext],
 ) -> dict[str, Any]:
     """Execute one agent argument phase safely."""
-    req = AgentPhaseRequest.model_validate(arg["request"])
-    result, newly_emitted, pub_failures, ev_degraded = await invoke_agent_safely(req, runtime)
-    return worker_staging_patch(
-        req.operation_id,
-        result,
-        newly_emitted,
-        pub_failures,
-        ev_degraded,
-    )
+    return await execute_worker_phase(arg, runtime)
 
 
 async def argument_barrier_node(
@@ -263,17 +254,21 @@ async def argument_barrier_node(
     config = parse_config(state)
     ledger = parse_ledger(state)
     emitter = build_emitter(state, runtime)
-    expected_rev = config.environment.revision
+    expected_rev = config.environment_summary.environment_revision
     current_round = state["round"]
     known_agents = {a.agent_id for a in config.agents}
 
-    candidates = {k: PathResult.model_validate(v) for k, v in state.get("candidates", {}).items()}
+    candidates = {
+        k: PathResultAdapter.model_validate(v) for k, v in state.get("candidates", {}).items()
+    }
     evidence_store = {
         k: EvidenceRecord.model_validate(v) for k, v in state.get("evidence", {}).items()
     }
     staged = state.get("staged_phase_results", {})
 
-    existing_msg_ids = {m["message_id"] for m in state.get("messages", [])}
+    existing_msg_ids = {
+        str(m.get("argument", m)["message_id"]) for m in state.get("messages", [])
+    }
     seen_batch_msg_ids: set[str] = set()
     seen_round_req_ids = {r["request_id"] for r in state.get("round_requests", [])}
     new_messages: list[dict[str, Any]] = []
@@ -295,84 +290,96 @@ async def argument_barrier_node(
             continue
 
         res = AgentPhaseResult.model_validate(raw_res)
+        failed_tools = sum(1 for tr in res.trace.tool_calls if tr.status in ("rejected", "error"))
+        failed_models = (
+            1
+            if res.status in (ExecutionStatus.PROVIDER_ERROR, ExecutionStatus.INVALID_OUTPUT)
+            and res.usage.model_calls > 0
+            else 0
+        )
         ledger = reconcile_operation_usage(
             ledger,
             operation_id=res.operation_id,
             agent_id=agent.agent_id,
             usage=res.usage,
+            failed_model_calls=failed_models,
+            failed_tool_calls=failed_tools,
         )
 
-        for tr in res.tool_records:
+        for tr in scope_tool_records(res.trace.tool_calls, operation_id=res.operation_id):
             new_tools.append(tr.model_dump(mode="json"))
 
-        if res.outcome != PhaseOutcome.SUCCESS or res.error is not None:
-            err = res.error or AgentErrorInfo(
-                code=f"ARGUMENT_{res.outcome.value.upper()}",
-                message=f"Agent argument ended with '{res.outcome.value}'.",
+        if res.status != ExecutionStatus.SUCCESS or res.error is not None:
+            err = res.error or SafeAgentError(
+                code=f"ARGUMENT_{res.status.value.upper()}",
+                message=f"Agent argument ended with '{res.status.value}'.",
             )
             fail = AgentFailureRecord(
                 failure_id=new_id("fail"),
                 operation_id=op_id,
                 agent_id=agent.agent_id,
-                phase=DebatePhase.ARGUMENT,
-                round=current_round,
+                phase=OrchestrationPhase.ARGUMENT,
+                round_number=current_round,
                 code=err.code,
                 message=err.message,
-                outcome=res.outcome,
+                outcome=res.status,
             )
             new_failures.append(fail.model_dump(mode="json"))
             await emitter.emit(
                 event_type=DebateEventType.AGENT_FAILED.value,
                 round_num=current_round,
-                phase=DebatePhase.ARGUMENT,
+                phase=OrchestrationPhase.ARGUMENT,
                 logical_key=f"fail_{op_id}",
                 agent_id=agent.agent_id,
                 payload={"code": err.code, "message": err.message},
             )
             continue
 
-        for msg in res.messages:
+        if res.argument is not None:
+            msg = res.argument
             if msg.message_id in existing_msg_ids or msg.message_id in seen_batch_msg_ids:
                 new_failures.append(
                     AgentFailureRecord(
                         failure_id=new_id("fail"),
                         operation_id=op_id,
                         agent_id=agent.agent_id,
-                        phase=DebatePhase.ARGUMENT,
-                        round=current_round,
+                        phase=OrchestrationPhase.ARGUMENT,
+                        round_number=current_round,
                         code="CONFLICTING_MESSAGE_ID",
                         message=f"Rejected duplicate/conflicting message_id '{msg.message_id}'.",
-                        outcome=PhaseOutcome.INVALID_OUTPUT,
+                        outcome=ExecutionStatus.INVALID_OUTPUT,
                     ).model_dump(mode="json")
                 )
-                continue
-            seen_batch_msg_ids.add(msg.message_id)
-            seq += 1
-            validated = validate_argument_message(
-                msg.model_copy(update={"sequence": seq}),
-                expected_phase=DebatePhase.ARGUMENT,
-                expected_round=current_round,
-                expected_speaker_id=agent.agent_id,
-                expected_revision=expected_rev,
-                known_agent_ids=known_agents,
-                candidates=candidates,
-                evidence_store=evidence_store,
-            )
-            new_messages.append(validated.model_dump(mode="json"))
-            if validated.status != "rejected":
-                await emitter.emit(
-                    event_type=DebateEventType.ARGUMENT_COMPLETED.value,
-                    round_num=current_round,
-                    phase=DebatePhase.ARGUMENT,
-                    logical_key=f"arg_{validated.message_id}",
-                    agent_id=agent.agent_id,
-                    payload=validated.model_dump(mode="json", by_alias=True),
+            else:
+                seen_batch_msg_ids.add(msg.message_id)
+                seq += 1
+                validated_rec = validate_argument_message(
+                    msg,
+                    expected_phase=DebatePhase.ARGUMENT,
+                    expected_round=current_round,
+                    expected_speaker_id=agent.agent_id,
+                    expected_revision=expected_rev,
+                    known_agent_ids=known_agents,
+                    candidates=candidates,
+                    evidence_store=evidence_store,
+                    sequence=seq,
                 )
+                new_messages.append(validated_rec.model_dump(mode="json"))
+                if validated_rec.status != "rejected":
+                    await emitter.emit(
+                        event_type=DebateEventType.ARGUMENT_COMPLETED.value,
+                        round_num=current_round,
+                        phase=OrchestrationPhase.ARGUMENT,
+                        logical_key=f"arg_{validated_rec.argument.message_id}",
+                        agent_id=agent.agent_id,
+                        payload=validated_rec.model_dump(mode="json", by_alias=True),
+                    )
 
-        for rr in res.round_requests:
+        if res.round_request is not None:
+            rr = res.round_request
             if (
                 rr.agent_id == agent.agent_id
-                and rr.round == current_round
+                and rr.round_number == current_round
                 and rr.request_id not in seen_round_req_ids
             ):
                 seen_round_req_ids.add(rr.request_id)

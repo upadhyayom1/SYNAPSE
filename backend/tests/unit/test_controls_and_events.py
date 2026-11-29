@@ -7,14 +7,14 @@ import asyncio
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.orchestration import InProcessControlPort, resume_debate, run_debate
-from app.schemas.agent import DebatePhase
-from app.schemas.debate import (
-    ExecutionStatus,
+from app.schemas.common import DebatePhase
+from app.schemas.events import DebateEvent, DebateEventType
+from app.schemas.orchestration import (
+    DebateStatus,
     HumanInterventionRequest,
     HumanInterventionType,
     StopReason,
 )
-from app.schemas.events import DebateEvent, DebateEventType
 from tests.fixtures.fake_runtime import FakeAgentRuntime, FakeJudgeModel, RecordingEventSink
 from tests.fixtures.scenarios import make_debate_config
 
@@ -49,7 +49,7 @@ async def test_cooperative_pause_and_resume_wait_mode() -> None:
     control.request_resume()
     result = await asyncio.wait_for(task, timeout=10.0)
 
-    assert result.status == ExecutionStatus.COMPLETED
+    assert result.status == DebateStatus.COMPLETED
     assert DebateEventType.DEBATE_PAUSED.value in trigger_sink.event_types
     assert DebateEventType.DEBATE_RESUMED.value in trigger_sink.event_types
     assert len(sink.events) == 0
@@ -85,7 +85,7 @@ async def test_checkpoint_interrupt_pause_and_resume_without_duplicates() -> Non
         thread_id="thread_cp_1",
     )
 
-    assert paused_res.status == ExecutionStatus.PAUSED
+    assert paused_res.status == DebateStatus.PAUSED
     assert paused_res.resumable is True
     assert paused_res.checkpoint_thread_id == "thread_cp_1"
     proposal_calls_before = sum(1 for r in runtime.requests_log if r.phase == DebatePhase.PROPOSAL)
@@ -102,15 +102,13 @@ async def test_checkpoint_interrupt_pause_and_resume_without_duplicates() -> Non
         judge_model=FakeJudgeModel(),
     )
 
-    assert final_res.status == ExecutionStatus.COMPLETED
-    # Proposal phase was NOT re-executed on resume
+    assert final_res.status == DebateStatus.COMPLETED
     proposal_calls_after = sum(1 for r in runtime.requests_log if r.phase == DebatePhase.PROPOSAL)
     assert proposal_calls_after == 3
     assert len(final_res.initial_proposals) == 3
     assert len(final_res.budget_ledger.reconciled_operations) == len(
         set(final_res.budget_ledger.reconciled_operations)
     )
-    # No duplicate canonical event IDs emitted across pause + resume
     event_ids = [e.event_id for e in sink.events]
     assert len(event_ids) == len(set(event_ids))
 
@@ -137,11 +135,10 @@ async def test_cancellation_stops_further_scheduling_and_preserves_partial_trace
         judge_model=FakeJudgeModel(),
     )
 
-    assert res.status == ExecutionStatus.CANCELLED
+    assert res.status == DebateStatus.CANCELLED
     assert res.stop_reason == StopReason.CANCELLED
     assert len(res.initial_proposals) == 3
     assert DebateEventType.CANCELLATION_DETECTED.value in sink.event_types
-    # Argument/challenge/rebuttal workers must not run after cancellation accepted
     assert not any(r.phase == DebatePhase.ARGUMENT for r in runtime.requests_log)
     assert not any(r.phase == DebatePhase.CHALLENGE for r in runtime.requests_log)
 
@@ -158,7 +155,6 @@ async def test_event_envelope_and_publish_failure_resilience() -> None:
         judge_model=FakeJudgeModel(),
     )
 
-    # Canonical trace preserved even when sink failed on argument.completed
     assert res.event_delivery_degraded is True
     assert any(f.code == "EVENT_PUBLISH_FAILED" for f in res.failures)
     assert len(res.messages) > 0
@@ -169,7 +165,7 @@ async def test_event_envelope_and_publish_failure_resilience() -> None:
         assert evt.v == 1
         assert evt.session_id == cfg.session_id
         assert evt.attempt == cfg.attempt
-        assert evt.environment_revision == cfg.environment.revision
+        assert evt.environment_revision == cfg.environment_summary.environment_revision
 
 
 async def test_human_interventions_and_eligible_only_manual_override() -> None:
@@ -177,7 +173,6 @@ async def test_human_interventions_and_eligible_only_manual_override() -> None:
     cfg = make_debate_config(session_id="sess_hitl", agent_count=3)
     control = InProcessControlPort()
 
-    # Submit valid manual override and invalid override for nonexistent candidate.
     valid_target = "cand_agent_safety_v1_s_hitl"
     await control.submit_intervention(
         HumanInterventionRequest(
@@ -210,7 +205,6 @@ async def test_human_interventions_and_eligible_only_manual_override() -> None:
     assert by_id["iv_bad_cand"].status == "rejected"
     assert by_id["iv_good_cand"].status == "accepted"
     assert res.verdict is not None
-    # Original AI judge selection preserved alongside separate manual_override
     assert res.verdict.selected_candidate_id != valid_target
     assert res.verdict.manual_override is not None
     assert res.verdict.manual_override["selectedCandidateId"] == valid_target

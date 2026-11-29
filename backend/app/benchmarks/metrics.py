@@ -12,7 +12,7 @@ from app.schemas.benchmark import (
     ModeAggregateStats,
     PairedComparison,
 )
-from app.schemas.debate import DebateResult, ExecutionStatus
+from app.schemas.orchestration import DebateResult, DebateStatus
 
 
 def extract_run_record(
@@ -37,11 +37,15 @@ def extract_run_record(
                 selected_score = item.total_score
                 break
 
-    metrics = selected_cand.verification.metrics if selected_cand is not None else None
+    metrics = (
+        selected_cand.verification.metrics
+        if selected_cand is not None and selected_cand.verification is not None
+        else None
+    )
     valid_found = (
         selected_cand is not None
+        and selected_cand.verification is not None
         and selected_cand.verification.valid
-        and selected_cand.verification.hard_constraints_satisfied
     )
 
     err_msgs = [f.message for f in result.failures]
@@ -50,7 +54,9 @@ def extract_run_record(
     accepted_revisions = sum(
         1
         for cand in result.candidates.values()
-        if cand.parent_candidate_id is not None and cand.verification.valid
+        if cand.parent_candidate_id is not None
+        and cand.verification is not None
+        and cand.verification.valid
     )
 
     return BenchmarkRunRecord(
@@ -112,9 +118,9 @@ def aggregate_mode_stats(
 ) -> ModeAggregateStats:
     """Aggregate all runs for a benchmark mode, honestly including degraded and failed runs."""
     total = len(runs)
-    successful = sum(1 for r in runs if r.status == ExecutionStatus.COMPLETED)
-    degraded = sum(1 for r in runs if r.status == ExecutionStatus.COMPLETED_DEGRADED)
-    failed = sum(1 for r in runs if r.status in (ExecutionStatus.FAILED, ExecutionStatus.CANCELLED))
+    successful = sum(1 for r in runs if r.status == DebateStatus.COMPLETED)
+    degraded = sum(1 for r in runs if r.status == DebateStatus.COMPLETED_DEGRADED)
+    failed = sum(1 for r in runs if r.status in (DebateStatus.FAILED, DebateStatus.CANCELLED))
 
     valid_rate = (sum(1 for r in runs if r.valid_candidate_found) / total) if total else 0.0
     constraint_rate = (sum(1 for r in runs if r.constraint_satisfied) / total) if total else 0.0

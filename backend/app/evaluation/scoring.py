@@ -11,10 +11,10 @@ from app.schemas.judge import (
     JudgeConfig,
     MetricScoreDetail,
 )
-from app.schemas.navigation import NavigationMetrics, PathResult
+from app.schemas.navigation import PathResultAdapter, VerifiedMetrics
 
 
-def _extract_metric_value(metrics: NavigationMetrics, key: str) -> float:
+def _extract_metric_value(metrics: VerifiedMetrics, key: str) -> float:
     raw = getattr(metrics, key, None)
     if raw is None:
         raise ValueError(f"Required scoring metric '{key}' is missing.")
@@ -25,15 +25,15 @@ def _extract_metric_value(metrics: NavigationMetrics, key: str) -> float:
 
 
 def score_candidate(
-    candidate: PathResult,
+    candidate: PathResultAdapter,
     judge_config: JudgeConfig,
     *,
     rank: int = 1,
 ) -> CandidateScoreBreakdown:
     """Compute a complete transparent weighted score breakdown for one eligible candidate."""
-    metrics = candidate.verification.metrics
-    if metrics is None:
+    if candidate.verification is None or candidate.verification.metrics is None:
         raise ValueError(f"Candidate '{candidate.candidate_id}' has no verified metrics.")
+    metrics = candidate.verification.metrics
 
     original_weights = judge_config.weights.as_dict()
     normalized_weights = judge_config.weights.normalized()
@@ -44,7 +44,9 @@ def score_candidate(
     for metric_key in SCORING_METRIC_KEYS:
         anchor = judge_config.anchors.get(metric_key)
         if anchor is None:
-            raise ValueError(f"Missing required normalization anchor for metric '{metric_key}'.")
+            raise ValueError(
+                f"Missing required normalization anchor for metric '{metric_key}'."
+            )
 
         raw_value = _extract_metric_value(metrics, metric_key)
         utility = normalize_metric(

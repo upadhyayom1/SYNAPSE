@@ -13,10 +13,14 @@ from app.orchestration.nodes.common import (
 )
 from app.orchestration.state import DebateGraphState, GraphRuntimeContext, parse_config
 from app.orchestration.validation import validate_debate_config_runtime
-from app.schemas.agent import DebatePhase, PhaseOutcome
-from app.schemas.common import new_id
-from app.schemas.debate import AgentFailureRecord, ExecutionStatus, StopReason
+from app.schemas.common import ExecutionStatus, new_id
 from app.schemas.events import DebateEventType
+from app.schemas.orchestration import (
+    AgentFailureRecord,
+    DebateStatus,
+    OrchestrationPhase,
+    StopReason,
+)
 
 
 async def initialize_node(
@@ -34,22 +38,22 @@ async def initialize_node(
             failure_id=new_id("fail"),
             operation_id=f"init_{config.session_id}_{config.attempt}",
             agent_id="orchestrator",
-            phase=DebatePhase.INITIALIZE,
-            round=0,
+            phase=OrchestrationPhase.INITIALIZE,
+            round_number=0,
             code="INVALID_CONFIGURATION",
             message=err_msg,
-            outcome=PhaseOutcome.INVALID_OUTPUT,
+            outcome=ExecutionStatus.INVALID_OUTPUT,
         )
         await emitter.emit(
             event_type=DebateEventType.EXECUTION_FAILED.value,
             round_num=0,
-            phase=DebatePhase.INITIALIZE,
+            phase=OrchestrationPhase.INITIALIZE,
             logical_key="init_invalid_config",
             payload={"code": "INVALID_CONFIGURATION", "errors": errors},
         )
         patch: dict[str, Any] = {
-            "phase": DebatePhase.INITIALIZE.value,
-            "status": ExecutionStatus.FAILED.value,
+            "phase": OrchestrationPhase.INITIALIZE.value,
+            "status": DebateStatus.FAILED.value,
             "stop_reason": StopReason.FATAL_ERROR.value,
             "failures": [fail.model_dump(mode="json")],
             "degraded_reasons": [err_msg],
@@ -60,12 +64,12 @@ async def initialize_node(
     await emitter.emit(
         event_type=DebateEventType.DEBATE_INITIALIZED.value,
         round_num=0,
-        phase=DebatePhase.INITIALIZE,
+        phase=OrchestrationPhase.INITIALIZE,
         logical_key="debate_initialized",
         payload={
             "experimentMode": config.experiment_mode.value,
-            "environmentId": config.environment.id,
-            "environmentRevision": config.environment.revision,
+            "environmentId": config.environment_summary.environment_id,
+            "environmentRevision": config.environment_summary.environment_revision,
             "agentCount": len(config.agents),
             "maxRounds": config.budgets.max_rounds,
             "warnings": warnings,
@@ -75,7 +79,7 @@ async def initialize_node(
     abort, ctrl_patch = await check_boundary_control(
         state,
         runtime,
-        phase=DebatePhase.INITIALIZE,
+        phase=OrchestrationPhase.INITIALIZE,
     )
     if abort:
         if warnings:
@@ -85,23 +89,23 @@ async def initialize_node(
     await emitter.emit(
         event_type=DebateEventType.DEBATE_STARTED.value,
         round_num=0,
-        phase=DebatePhase.INITIALIZE,
+        phase=OrchestrationPhase.INITIALIZE,
         logical_key="debate_started",
         payload={
             "sessionId": config.session_id,
             "attempt": config.attempt,
-            "status": ExecutionStatus.RUNNING.value,
+            "status": DebateStatus.RUNNING.value,
             "experimentMode": config.experiment_mode.value,
         },
     )
 
     patch = {
-        "phase": DebatePhase.PROPOSAL.value,
-        "status": ExecutionStatus.RUNNING.value,
+        "phase": OrchestrationPhase.PROPOSAL.value,
+        "status": DebateStatus.RUNNING.value,
         "notes": warnings,
     }
     patch.update(ctrl_patch)
-    patch["phase"] = DebatePhase.PROPOSAL.value
-    patch["status"] = ExecutionStatus.RUNNING.value
+    patch["phase"] = OrchestrationPhase.PROPOSAL.value
+    patch["status"] = DebateStatus.RUNNING.value
     patch.update(emitter_state_patch(emitter))
     return patch

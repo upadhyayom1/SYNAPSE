@@ -40,7 +40,7 @@ from app.orchestration.nodes import (
     route_after_round_decision,
 )
 from app.orchestration.state import DebateGraphState, GraphRuntimeContext
-from app.schemas.debate import StopReason
+from app.schemas.orchestration import StopReason
 
 
 def _route_after_initialize(state: DebateGraphState) -> str:

@@ -8,10 +8,9 @@ import pytest
 
 from app.evaluation import evaluate_candidates
 from app.judge import JudgeEvaluator, LangChainJudgeModel
-from app.schemas.common import utc_now
+from app.schemas.common import ObjectiveType, utc_now
 from app.schemas.evidence import EvidenceRecord
 from app.schemas.judge import JudgeDecisionOutcome
-from app.schemas.navigation import ObjectiveType
 from tests.fixtures.scenarios import make_debate_config, make_path_result
 
 RUN_REAL_LLM = os.environ.get("ROBODEBATE_RUN_REAL_LLM_TESTS") == "1"
@@ -62,8 +61,15 @@ async def test_real_provider_judge_smoke() -> None:
             created_at=utc_now(),
         )
         for c in cands.values()
+        if c.verification is not None
     }
-    summary = evaluate_candidates(cands, evs, cfg.judge, expected_revision=1)
+    summary = evaluate_candidates(
+        cands,
+        evs,
+        cfg.judge,
+        expected_revision=1,
+        environment_summary=cfg.environment_summary,
+    )
     verdict = await JudgeEvaluator(LangChainJudgeModel(chat_model)).decide(
         config=cfg,
         summary=summary,

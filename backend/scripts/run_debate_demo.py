@@ -2,8 +2,10 @@
 """Standalone CLI runner exercising the complete RoboDebate LangGraph engine.
 
 Runs completely independently of FastAPI, MongoDB, Redis, and the frontend.
-When Member 1's agent runtime or Member 3's navigation engine are not yet available,
-explicitly requires `--demo-fixtures` and labels all output as deterministic fixture mode.
+Supports both:
+  - `--demo-fixtures`: deterministic Member 2 test fixtures (`FakeAgentRuntime` / `FakeJudgeModel`)
+  - `--real-m1-m3`: real Member 1 `BoundedAgentRuntime` + real Member 3 `GridNavigationPortAdapter`
+    (with scripted `FakeChatModel` by default, or live Groq/Gemini when `--live-llm` is set).
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
@@ -21,168 +24,311 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.benchmarks import run_benchmark  # noqa: E402
 from app.orchestration import InProcessControlPort, run_debate  # noqa: E402
+from app.schemas.agent import AgentConfig  # noqa: E402
 from app.schemas.benchmark import BenchmarkBudgetPolicy, BenchmarkConfig, BenchmarkScenario  # noqa: E402
-from app.schemas.judge import MissionPreset  # noqa: E402
+from app.schemas.common import MovementMode  # noqa: E402
+from app.schemas.judge import JudgeConfig, MissionPreset  # noqa: E402
+from app.schemas.navigation import MissionConstraints  # noqa: E402
+from app.schemas.orchestration import DebateConfig, DebateResult, ExecutionBudgets  # noqa: E402
 
 
 def _has_real_member1_and_member3() -> bool:
     m1_spec = importlib.util.find_spec("app.agents.runtime")
-    m3_spec = importlib.util.find_spec("app.navigation.planner")
+    m3_spec = importlib.util.find_spec("app.navigation.grid")
     return m1_spec is not None and m3_spec is not None
 
 
-async def _run_cli(args: argparse.Namespace) -> int:
-    real_available = _has_real_member1_and_member3()
-    if not real_available and not args.demo_fixtures:
-        print(
-            "ERROR: Member 1 (app.agents.runtime) and/or Member 3 (app.navigation.planner) are "
-            "not yet implemented in this repository.\n"
-            "Pass --demo-fixtures to run in explicitly labeled fixture demonstration mode.",
-            file=sys.stderr,
-        )
-        return 2
+def _print_result_summary(result: DebateResult, *, event_count: int, events: list[Any]) -> None:
+    print(
+        f"\nSession ID: {result.session_id} | Status: {result.status.value} | "
+        f"Stop: {result.stop_reason.value}"
+    )
+    print(
+        f"Agents ({len(result.config.agents)}): "
+        f"{', '.join(a.agent_id for a in result.config.agents)}"
+    )
+    print(
+        f"Rounds executed: {len(result.rounds)} | "
+        f"Rebuttal satisfied: {result.rebuttal_satisfied}"
+    )
 
-    if args.demo_fixtures:
-        from tests.fixtures.fake_runtime import (
-            FakeAgentRuntime,
-            FakeJudgeModel,
-            RecordingEventSink,
-        )
-        from tests.fixtures.scenarios import make_debate_config
-
-        print("=" * 72)
-        print("ROBODEBATE STANDALONE ENGINE — [DEMO FIXTURE MODE]")
-        print("NOTE: Using deterministic test fixtures (not live LLM or Member 3 planner).")
-        print("=" * 72)
-
-        preset = MissionPreset(args.judge_preset)
-        config = make_debate_config(
-            session_id=args.session_id,
-            agent_count=args.agents,
-            preset=preset,
-            max_rounds=args.max_rounds,
-        )
-        runtime = FakeAgentRuntime()
-        judge_model = FakeJudgeModel()
-        sink = RecordingEventSink()
-        control = InProcessControlPort()
-
-        result = await run_debate(
-            config,
-            runtime,
-            sink,
-            control,
-            judge_model=judge_model,
-        )
-
-        print(
-            f"\nSession ID: {result.session_id} | Status: {result.status.value} | "
-            f"Stop: {result.stop_reason.value}"
-        )
-        print(f"Agents ({len(config.agents)}): {', '.join(a.agent_id for a in config.agents)}")
-        print(
-            f"Rounds executed: {len(result.rounds)} | "
-            f"Rebuttal satisfied: {result.rebuttal_satisfied}"
-        )
-
+    if event_count:
         print("\n--- Public Execution Events ---")
-        for idx, evt in enumerate(sink.events, start=1):
+        for idx, evt in enumerate(events, start=1):
             print(
                 f"  {idx:02d}. [r{evt.round}] {evt.type:<24s} "
                 f"agent={evt.agent_id or 'orchestrator'} id={evt.event_id}"
             )
 
-        print("\n--- Proposals & Verified Candidates ---")
-        for cid, cand in result.candidates.items():
-            m = cand.verification.metrics
-            parent = (
-                f" (refined from {cand.parent_candidate_id})" if cand.parent_candidate_id else ""
-            )
-            if m:
-                print(
-                    f"  - {cid} [{cand.agent_id}]{parent}: valid={cand.verification.valid} "
-                    f"dist={m.distance_m:.2f}m time={m.travel_time_s:.2f}s turns={m.turns} "
-                    f"clearance={m.min_clearance_m:.2f}m ev={cand.verification.evidence_id}"
-                )
-
-        print("\n--- Challenges & Rebuttals ---")
-        for ch in result.challenges:
+    print("\n--- Proposals & Verified Candidates ---")
+    for cid, cand in result.candidates.items():
+        parent = (
+            f" (refined from {cand.parent_candidate_id})" if cand.parent_candidate_id else ""
+        )
+        ver = cand.verification
+        m = ver.metrics if ver is not None else None
+        if ver is not None and m is not None:
             print(
-                f"  - Challenge {ch.challenge_id} (r{ch.round}): {ch.challenger_agent_id} -> "
-                f"{ch.target_agent_id} [{ch.status}] | {ch.explanation}"
+                f"  - {cid} [{cand.agent_id}]{parent}: valid={ver.valid} "
+                f"dist={m.distance_m:.2f}m time={m.travel_time_s:.2f}s turns={m.turns} "
+                f"clearance={m.min_clearance_m:.2f}m ev={ver.evidence_id}"
             )
-        for msg in result.messages:
-            if msg.phase.value == "rebuttal":
-                target_ref = (
-                    msg.response_to or msg.target_candidate_id or msg.target_agent_id or "peer"
-                )
-                print(
-                    f"  - Rebuttal {msg.message_id} (r{msg.round}) by {msg.speaker_id} "
-                    f"to {target_ref}: {msg.summary}"
-                )
+        else:
+            print(f"  - {cid} [{cand.agent_id}]{parent}: status={cand.status.value}")
 
-        if result.verdict:
-            print("\n--- Candidate Rankings ---")
-            for item in result.verdict.ranked_candidates:
-                print(
-                    f"  #{item.rank}: {item.candidate_id} ({item.agent_id}) -> "
-                    f"score={item.total_score:.2f}/100"
-                )
-            print("\n--- Final Judge Verdict ---")
-            print(f"  Outcome: {result.verdict.outcome.value}")
-            print(f"  Selected Candidate: {result.verdict.selected_candidate_id}")
-            print(f"  Fallback Used: {result.verdict.fallback_used}")
-            print(f"  Rationale: {result.verdict.rationale}")
-
-        if args.compare_benchmarks:
-            bench_cfg = BenchmarkConfig(
-                benchmark_id="demo_bench_01",
-                name="Standalone Demo Three-Arm Benchmark",
-                scenarios=[
-                    BenchmarkScenario(
-                        scenario_id="corridor_tradeoff",
-                        name="Tradeoff Corridor",
-                        environment=config.environment,
-                        robot=config.robot,
-                        mission=config.mission,
-                        agents=config.agents,
-                        judge=config.judge,
-                        budgets=config.budgets,
-                        seeds=[42],
-                    )
-                ],
-                budget_policy=BenchmarkBudgetPolicy.MATCHED_BUDGET,
-                is_synthetic_fixture=True,
+    print("\n--- Challenges & Rebuttals ---")
+    for ch in result.challenges:
+        print(
+            f"  - Challenge {ch.challenge_id} (r{ch.round_number}): "
+            f"{ch.challenger_agent_id} -> {ch.target_agent_id} [{ch.status}] | {ch.explanation}"
+        )
+    for rec in result.messages:
+        msg = rec.argument
+        if msg.phase.value == "rebuttal":
+            target_ref = (
+                msg.response_to_message_id
+                or msg.target_candidate_id
+                or msg.target_agent_id
+                or "peer"
             )
-            bench_res = await run_benchmark(
-                bench_cfg,
-                FakeAgentRuntime(),
-                judge_model=FakeJudgeModel(),
+            print(
+                f"  - Rebuttal {msg.message_id} (r{msg.round_number}) by {msg.speaker_id} "
+                f"to {target_ref}: {msg.summary}"
             )
-            print("\n--- Benchmark Summary (Synthetic Fixtures) ---")
-            for mode, stats in bench_res.aggregates_by_mode.items():
-                print(
-                    f"  {mode.value}: runs={stats.total_runs} "
-                    f"valid_rate={stats.valid_candidate_rate:.2f} "
-                    f"mean_score={stats.score_stats.mean} "
-                    f"mean_model_calls={stats.model_calls_stats.mean}"
-                )
 
-        if args.output_json:
-            out_path = Path(args.output_json)
-            out_path.write_text(
-                json.dumps(result.model_dump(mode="json", by_alias=True), indent=2),
-                encoding="utf-8",
+    if result.verdict:
+        print("\n--- Candidate Rankings ---")
+        for item in result.verdict.ranked_candidates:
+            print(
+                f"  #{item.rank}: {item.candidate_id} ({item.agent_id}) -> "
+                f"score={item.total_score:.2f}/100"
             )
-            print(f"\nExported DebateResult JSON to {out_path}")
+        print("\n--- Final Judge Verdict ---")
+        print(f"  Outcome: {result.verdict.outcome.value}")
+        print(f"  Selected Candidate: {result.verdict.selected_candidate_id}")
+        print(f"  Fallback Used: {result.verdict.fallback_used}")
+        print(f"  Rationale: {result.verdict.rationale}")
 
-        return 0
 
-    print(
-        "Real Member 1/Member 3 integration detected; wire runtime factory before invoking.",
-        file=sys.stderr,
+async def _run_real_m1_m3(args: argparse.Namespace) -> int:
+    from langchain_core.messages import AIMessage
+
+    from app.agents import (
+        AgentFactory,
+        BoundedAgentRuntime,
+        FakeChatModel,
+        GridNavigationPortAdapter,
+        build_default_agent_configs,
     )
-    return 1
+    from app.core.config import Settings
+    from app.navigation.grid import GridEnvironment
+    from app.navigation.grid import MovementMode as GridMovement
+    from app.schemas.agent import ModelProfile
+    from tests.fixtures.fake_runtime import FakeJudgeModel, RecordingEventSink
+
+    print("=" * 72)
+    print(
+        "ROBODEBATE STANDALONE ENGINE — [REAL M1+M3 INTEGRATION MODE"
+        + (" (LIVE LLM)" if args.live_llm else " (SCRIPTED FAKE LLM)")
+        + "]"
+    )
+    print("=" * 72)
+
+    env = GridEnvironment(
+        rows=6,
+        cols=6,
+        movement=GridMovement.FOUR_DIRECTIONS,
+        start=(0, 0),
+        goal=(0, 5),
+    )
+    for col in (1, 2, 3, 4):
+        env.set_cell((0, col), risk_score=8.0)
+    env.add_obstacle((1, 2))
+    env.add_obstacle((2, 3))
+
+    constraints = MissionConstraints(
+        environment_revision=env.version,
+        mission_profile=args.judge_preset,
+        allowed_movement=MovementMode.FOUR,
+        robot_radius_m=0.25,
+        robot_speed_mps=1.5,
+        turn_delay_s=0.5,
+        min_clearance_m=0.0,
+    )
+    nav = GridNavigationPortAdapter(
+        env,
+        environment_id="demo_real_corridor",
+        cell_size_m=1.0,
+        constraints=constraints,
+    )
+    env_summary = await nav.get_environment_summary(args.session_id, env.version)
+
+    settings = Settings(_env_file=None)
+    model_profile = (
+        ModelProfile(provider="groq", model_id=settings.llm_primary_model_id)
+        if args.live_llm
+        else ModelProfile(provider="fake", model_id="scripted-demo-v1")
+    )
+    agent_configs: list[AgentConfig] = build_default_agent_configs(
+        args.agents,
+        model_profile=model_profile,
+    )
+
+    if args.live_llm:
+        runtime = BoundedAgentRuntime(navigation=nav, settings=settings)
+        judge_model = None
+    else:
+        from tests.integration.test_m1_m2_m3_langgraph_integration import (
+            DynamicPhaseFakeChatModel,
+        )
+
+        scripted_models: dict[str, FakeChatModel] = {
+            cfg.agent_id: DynamicPhaseFakeChatModel(agent_config=cfg)
+            for cfg in agent_configs
+        }
+        team = AgentFactory(settings).create_team(agent_configs, primary_overrides=scripted_models)
+        runtime = BoundedAgentRuntime(
+            navigation=nav,
+            settings=settings,
+            provider_overrides={a.agent_id: a.provider_client for a in team.agents},
+        )
+        judge_model = FakeJudgeModel()
+        _ = AIMessage  # keep consistent imports if extended
+
+    debate_cfg = DebateConfig(
+        session_id=args.session_id,
+        attempt=1,
+        environment_summary=env_summary,
+        mission_constraints=constraints,
+        agents=agent_configs,
+        judge=JudgeConfig.from_preset(
+            MissionPreset(args.judge_preset),
+            model_profile=model_profile,
+        ),
+        budgets=ExecutionBudgets(max_rounds=args.max_rounds, require_rebuttal_round=True),
+    )
+    sink = RecordingEventSink()
+    control = InProcessControlPort()
+
+    result = await run_debate(
+        debate_cfg,
+        runtime,
+        sink,
+        control,
+        judge_model=judge_model,
+    )
+    _print_result_summary(result, event_count=len(sink.events), events=sink.events)
+
+    if args.output_json:
+        out_path = Path(args.output_json)
+        out_path.write_text(
+            json.dumps(result.model_dump(mode="json", by_alias=True), indent=2),
+            encoding="utf-8",
+        )
+        print(f"\nExported DebateResult JSON to {out_path}")
+
+    return 0
+
+
+async def _run_cli(args: argparse.Namespace) -> int:
+    real_available = _has_real_member1_and_member3()
+
+    if args.real_m1_m3:
+        if not real_available:
+            print(
+                "ERROR: Member 1 (app.agents.runtime) or Member 3 (app.navigation.grid) "
+                "not found; cannot run --real-m1-m3.",
+                file=sys.stderr,
+            )
+            return 2
+        return await _run_real_m1_m3(args)
+
+    if not args.demo_fixtures:
+        if real_available:
+            return await _run_real_m1_m3(args)
+        print(
+            "ERROR: Member 1 (app.agents.runtime) and/or Member 3 (app.navigation.grid) are "
+            "not available.\n"
+            "Pass --demo-fixtures to run in explicitly labeled fixture demonstration mode.",
+            file=sys.stderr,
+        )
+        return 2
+
+    from tests.fixtures.fake_runtime import (
+        FakeAgentRuntime,
+        FakeJudgeModel,
+        RecordingEventSink,
+    )
+    from tests.fixtures.scenarios import make_debate_config
+
+    print("=" * 72)
+    print("ROBODEBATE STANDALONE ENGINE — [DEMO FIXTURE MODE]")
+    print("NOTE: Using deterministic test fixtures (not live LLM or Member 3 planner).")
+    print("=" * 72)
+
+    preset = MissionPreset(args.judge_preset)
+    config = make_debate_config(
+        session_id=args.session_id,
+        agent_count=args.agents,
+        preset=preset,
+        max_rounds=args.max_rounds,
+    )
+    runtime = FakeAgentRuntime()
+    judge_model = FakeJudgeModel()
+    sink = RecordingEventSink()
+    control = InProcessControlPort()
+
+    result = await run_debate(
+        config,
+        runtime,
+        sink,
+        control,
+        judge_model=judge_model,
+    )
+    _print_result_summary(result, event_count=len(sink.events), events=sink.events)
+
+    if args.compare_benchmarks:
+        bench_cfg = BenchmarkConfig(
+            benchmark_id="demo_bench_01",
+            name="Standalone Demo Three-Arm Benchmark",
+            scenarios=[
+                BenchmarkScenario(
+                    scenario_id="corridor_tradeoff",
+                    name="Tradeoff Corridor",
+                    environment_summary=config.environment_summary,
+                    mission_constraints=config.mission_constraints,
+                    agents=config.agents,
+                    judge=config.judge,
+                    budgets=config.budgets,
+                    seeds=[42],
+                )
+            ],
+            budget_policy=BenchmarkBudgetPolicy.MATCHED_BUDGET,
+            is_synthetic_fixture=True,
+        )
+        bench_res = await run_benchmark(
+            bench_cfg,
+            FakeAgentRuntime(),
+            judge_model=FakeJudgeModel(),
+        )
+        print("\n--- Benchmark Summary (Synthetic Fixtures) ---")
+        for mode, stats in bench_res.aggregates_by_mode.items():
+            print(
+                f"  {mode.value}: runs={stats.total_runs} "
+                f"valid_rate={stats.valid_candidate_rate:.2f} "
+                f"mean_score={stats.score_stats.mean} "
+                f"mean_model_calls={stats.model_calls_stats.mean}"
+            )
+
+    if args.output_json:
+        out_path = Path(args.output_json)
+        out_path.write_text(
+            json.dumps(result.model_dump(mode="json", by_alias=True), indent=2),
+            encoding="utf-8",
+        )
+        print(f"\nExported DebateResult JSON to {out_path}")
+
+    return 0
 
 
 def main() -> int:
@@ -203,12 +349,22 @@ def main() -> int:
     parser.add_argument(
         "--demo-fixtures",
         action="store_true",
-        help="Run with explicitly labeled deterministic test fixtures when M1/M3 are unavailable",
+        help="Run with explicitly labeled deterministic test fixtures",
+    )
+    parser.add_argument(
+        "--real-m1-m3",
+        action="store_true",
+        help="Run end-to-end with real Member 1 BoundedAgentRuntime + Member 3 GridEnvironment",
+    )
+    parser.add_argument(
+        "--live-llm",
+        action="store_true",
+        help="Use Groq/Gemini keys instead of scripted FakeChatModel in --real-m1-m3",
     )
     parser.add_argument(
         "--compare-benchmarks",
         action="store_true",
-        help="Also run three-arm Mode A/B/C benchmark comparison",
+        help="Also run three-arm Mode A/B/C benchmark comparison (fixture mode)",
     )
     parser.add_argument(
         "--output-json", default=None, help="Optional path to write JSON DebateResult"

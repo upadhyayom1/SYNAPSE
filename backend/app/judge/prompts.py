@@ -6,19 +6,18 @@ import json
 from typing import Any
 
 from app.evaluation.ranking import EvaluationSummary
-from app.schemas.agent import Argument, ChallengeRecord
-from app.schemas.debate import DebateConfig
-from app.schemas.evidence import ClaimStatus, EvidenceRecord
-from app.schemas.navigation import PathResult
+from app.schemas.evidence import EvidenceRecord
+from app.schemas.navigation import PathResultAdapter
+from app.schemas.orchestration import ChallengeRecord, DebateConfig, RecordedArgument
 
 
 def build_judge_prompts(
     *,
     config: DebateConfig,
     summary: EvaluationSummary,
-    candidates: dict[str, PathResult],
+    candidates: dict[str, PathResultAdapter],
     evidence_store: dict[str, EvidenceRecord],
-    messages: list[Argument],
+    messages: list[RecordedArgument],
     challenges: list[ChallengeRecord],
     repair_errors: list[str] | None = None,
 ) -> tuple[str, str]:
@@ -46,7 +45,7 @@ def build_judge_prompts(
     ranked_payload: list[dict[str, Any]] = []
     for item in summary.ranked_candidates:
         cand = candidates[item.candidate_id]
-        ev_id = cand.verification.evidence_id
+        ev_id = cand.verification.evidence_id if cand.verification else ""
         ranked_payload.append(
             {
                 "rank": item.rank,
@@ -83,34 +82,34 @@ def build_judge_prompts(
 
     validated_messages_payload = []
     quarantined_count = 0
-    for msg in messages:
-        if msg.status != "accepted":
+    for rec in messages:
+        if rec.status != "accepted":
             quarantined_count += 1
             continue
+        msg = rec.argument
         validated_claims = [
             {
                 "claimId": c.claim_id,
-                "candidateId": c.candidate_id,
+                "targetCandidateId": c.target_candidate_id,
                 "evidenceId": c.evidence_id,
-                "metricKey": c.metric_key,
-                "value": c.value,
+                "metricName": c.metric_name,
+                "claimedValue": c.claimed_value,
                 "unit": c.unit,
-                "relation": c.relation.value,
-                "comparedCandidateId": c.compared_candidate_id,
-                "explanation": c.explanation,
+                "statement": c.statement,
             }
             for c in msg.claims
-            if c.status == ClaimStatus.VALIDATED
+            if c.verified is True
         ]
         validated_messages_payload.append(
             {
                 "messageId": msg.message_id,
-                "round": msg.round,
+                "roundNumber": msg.round_number,
                 "phase": msg.phase.value,
                 "speakerId": msg.speaker_id,
-                "type": msg.type.value,
+                "speakerName": msg.speaker_name,
+                "argumentType": msg.argument_type.value,
                 "targetCandidateId": msg.target_candidate_id,
-                "responseTo": msg.response_to,
+                "responseToMessageId": msg.response_to_message_id,
                 "summary": msg.summary,
                 "evidenceIds": msg.evidence_ids,
                 "validatedClaims": validated_claims,
@@ -120,7 +119,7 @@ def build_judge_prompts(
     challenges_payload = [
         {
             "challengeId": ch.challenge_id,
-            "round": ch.round,
+            "roundNumber": ch.round_number,
             "challengerAgentId": ch.challenger_agent_id,
             "targetAgentId": ch.target_agent_id,
             "targetCandidateId": ch.target_candidate_id,
@@ -134,14 +133,22 @@ def build_judge_prompts(
     ]
 
     context_doc: dict[str, Any] = {
-        "environmentRevision": config.environment.revision,
+        "environmentRevision": config.environment_summary.environment_revision,
         "mission": {
-            "purpose": config.mission.purpose,
-            "maxDistanceM": config.mission.max_distance_m,
-            "maxTravelTimeS": config.mission.max_travel_time_s,
-            "maxEnergy": config.mission.max_energy,
-            "minClearanceM": config.mission.min_clearance_m,
-            "checkpoints": config.mission.checkpoints,
+            "missionProfile": config.mission_constraints.mission_profile,
+            "allowedMovement": config.mission_constraints.allowed_movement.value,
+            "robotRadiusM": config.mission_constraints.robot_radius_m,
+            "robotSpeedMps": config.mission_constraints.robot_speed_mps,
+            "turnDelayS": config.mission_constraints.turn_delay_s,
+            "minClearanceM": config.mission_constraints.min_clearance_m,
+            "maxCellRisk": config.mission_constraints.max_cell_risk,
+            "maxDistanceM": config.mission_constraints.max_distance_m,
+            "maxTravelTimeS": config.mission_constraints.max_travel_time_s,
+            "maxEnergy": config.mission_constraints.max_energy,
+            "requireCheckpoints": config.mission_constraints.require_checkpoints,
+            "checkpoints": [
+                [cp.row, cp.col] for cp in config.environment_summary.checkpoints
+            ],
         },
         "judgePolicy": {
             "preset": config.judge.preset.value,

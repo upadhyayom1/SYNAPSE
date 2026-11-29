@@ -59,6 +59,7 @@ next-env.d.ts
 
 # Local databases & runtime data
 data/
+!frontend/src/data/
 mongodb_data/
 redis_data/
 *.db
@@ -81,3 +82,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.iml
+
+personal
+personal/*

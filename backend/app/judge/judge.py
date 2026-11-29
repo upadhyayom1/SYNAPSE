@@ -16,8 +16,7 @@ from app.judge.policy import build_deterministic_fallback_verdict, build_no_cand
 from app.judge.prompts import build_judge_prompts
 from app.judge.validation import validate_judge_decision
 from app.orchestration.ports import JudgeModelCallResult, JudgeModelPort
-from app.schemas.agent import Argument, ChallengeRecord, ModelProfile, ResourceUsage
-from app.schemas.debate import DebateConfig
+from app.schemas.agent import ModelProfile, UsageMetrics
 from app.schemas.evidence import EvidenceRecord
 from app.schemas.judge import (
     AlternativeSummary,
@@ -25,19 +24,19 @@ from app.schemas.judge import (
     JudgeRawDecision,
     JudgeVerdict,
 )
-from app.schemas.navigation import PathResult
+from app.schemas.navigation import PathResultAdapter
+from app.schemas.orchestration import ChallengeRecord, DebateConfig, RecordedArgument
 
 logger = logging.getLogger(__name__)
 
 
 def _extract_usage(
     message: Any, *, model_profile: ModelProfile, elapsed_ms: float
-) -> ResourceUsage:
+) -> UsageMetrics:
     usage_meta = getattr(message, "usage_metadata", None)
     input_tokens: int | None = None
     output_tokens: int | None = None
     total_tokens: int | None = None
-    tokens_available = False
 
     if isinstance(usage_meta, dict):
         in_tok = usage_meta.get("input_tokens")
@@ -45,30 +44,24 @@ def _extract_usage(
         tot_tok = usage_meta.get("total_tokens")
         if isinstance(in_tok, int) and in_tok >= 0:
             input_tokens = in_tok
-            tokens_available = True
         if isinstance(out_tok, int) and out_tok >= 0:
             output_tokens = out_tok
-            tokens_available = True
         if isinstance(tot_tok, int) and tot_tok >= 0:
             total_tokens = tot_tok
-            tokens_available = True
 
-    return ResourceUsage(
+    return UsageMetrics(
         model_calls=1,
-        failed_model_calls=0,
         tool_calls=0,
-        failed_tool_calls=0,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         total_tokens=total_tokens,
-        tokens_available=tokens_available,
         latency_ms=elapsed_ms,
         actual_provider=model_profile.provider,
         actual_model_id=model_profile.model_id,
     )
 
 
-def _merge_usage(left: ResourceUsage, right: ResourceUsage) -> ResourceUsage:
+def _merge_usage(left: UsageMetrics, right: UsageMetrics) -> UsageMetrics:
     tokens_avail = left.tokens_available or right.tokens_available
 
     def _add_opt(a: int | None, b: int | None) -> int | None:
@@ -78,20 +71,18 @@ def _merge_usage(left: ResourceUsage, right: ResourceUsage) -> ResourceUsage:
             return a
         return a + b
 
-    return ResourceUsage(
+    return UsageMetrics(
         model_calls=left.model_calls + right.model_calls,
-        failed_model_calls=left.failed_model_calls + right.failed_model_calls,
         tool_calls=left.tool_calls + right.tool_calls,
-        failed_tool_calls=left.failed_tool_calls + right.failed_tool_calls,
         input_tokens=_add_opt(left.input_tokens, right.input_tokens) if tokens_avail else None,
         output_tokens=_add_opt(left.output_tokens, right.output_tokens) if tokens_avail else None,
         total_tokens=_add_opt(left.total_tokens, right.total_tokens) if tokens_avail else None,
-        tokens_available=tokens_avail,
         latency_ms=left.latency_ms + right.latency_ms,
         actual_provider=right.actual_provider or left.actual_provider,
         actual_model_id=right.actual_model_id or left.actual_model_id,
         fallback_used=left.fallback_used or right.fallback_used,
         fallback_reason=right.fallback_reason or left.fallback_reason,
+        repair_attempts=left.repair_attempts + right.repair_attempts,
     )
 
 
@@ -140,17 +131,17 @@ class LangChainJudgeModel:
                         usage=usage,
                         raw_text=raw_text,
                     )
-                usage.failed_model_calls = 1
                 return JudgeModelCallResult(
                     decision=None,
                     usage=usage,
+                    failed_model_calls=1,
                     raw_text=raw_text,
                     error=f"Structured output parsing error: {parsing_error}",
                 )
             if isinstance(response, JudgeRawDecision):
                 return JudgeModelCallResult(
                     decision=response,
-                    usage=ResourceUsage(
+                    usage=UsageMetrics(
                         model_calls=1,
                         latency_ms=elapsed_ms,
                         actual_provider=model_profile.provider,
@@ -163,13 +154,13 @@ class LangChainJudgeModel:
             elapsed_ms = (time.perf_counter() - started) * 1000.0
             return JudgeModelCallResult(
                 decision=None,
-                usage=ResourceUsage(
+                usage=UsageMetrics(
                     model_calls=1,
-                    failed_model_calls=1,
                     latency_ms=elapsed_ms,
                     actual_provider=model_profile.provider,
                     actual_model_id=model_profile.model_id,
                 ),
+                failed_model_calls=1,
                 error=f"Judge model timed out after {timeout_s:.1f}s.",
             )
         except Exception as exc:
@@ -201,26 +192,26 @@ class LangChainJudgeModel:
             elapsed_ms = (time.perf_counter() - started) * 1000.0
             return JudgeModelCallResult(
                 decision=None,
-                usage=ResourceUsage(
+                usage=UsageMetrics(
                     model_calls=1,
-                    failed_model_calls=1,
                     latency_ms=elapsed_ms,
                     actual_provider=model_profile.provider,
                     actual_model_id=model_profile.model_id,
                 ),
+                failed_model_calls=1,
                 error=f"Judge model timed out after {timeout_s:.1f}s.",
             )
         except Exception as exc:
             elapsed_ms = (time.perf_counter() - started) * 1000.0
             return JudgeModelCallResult(
                 decision=None,
-                usage=ResourceUsage(
+                usage=UsageMetrics(
                     model_calls=1,
-                    failed_model_calls=1,
                     latency_ms=elapsed_ms,
                     actual_provider=model_profile.provider,
                     actual_model_id=model_profile.model_id,
                 ),
+                failed_model_calls=1,
                 raw_text=raw_text,
                 error=f"Judge model invocation failed ({type(exc).__name__}): {exc}",
             )
@@ -237,15 +228,15 @@ class JudgeEvaluator:
         *,
         config: DebateConfig,
         summary: EvaluationSummary,
-        candidates: dict[str, PathResult],
+        candidates: dict[str, PathResultAdapter],
         evidence_store: dict[str, EvidenceRecord],
-        messages: list[Argument],
+        messages: list[RecordedArgument],
         challenges: list[ChallengeRecord],
         remaining_judge_budget: int,
         timeout_s: float,
     ) -> JudgeVerdict:
         """Produce a validated JudgeVerdict or an explicit deterministic fallback."""
-        env_rev = config.environment.revision
+        env_rev = config.environment_summary.environment_revision
         if not summary.ranked_candidates:
             return build_no_candidate_verdict(
                 summary,
@@ -278,7 +269,7 @@ class JudgeEvaluator:
                 debate_influenced=debate_influenced,
             )
 
-        cumulative_usage = ResourceUsage()
+        cumulative_usage = UsageMetrics()
         validation_errors: list[str] = []
         repair_attempted = False
         max_attempts = min(2, config.judge.max_judge_calls, remaining_judge_budget)
@@ -308,11 +299,11 @@ class JudgeEvaluator:
             except Exception as exc:
                 cumulative_usage = _merge_usage(
                     cumulative_usage,
-                    ResourceUsage(
+                    UsageMetrics(
                         model_calls=1,
-                        failed_model_calls=1,
                         actual_provider=config.judge.model_profile.provider,
                         actual_model_id=config.judge.model_profile.model_id,
+                        repair_attempts=1 if is_repair else 0,
                     ),
                 )
                 return build_deterministic_fallback_verdict(
@@ -328,6 +319,10 @@ class JudgeEvaluator:
                 )
 
             cumulative_usage = _merge_usage(cumulative_usage, call_res.usage)
+            if is_repair:
+                cumulative_usage = cumulative_usage.model_copy(
+                    update={"repair_attempts": max(cumulative_usage.repair_attempts, attempt_idx)}
+                )
 
             if call_res.decision is None:
                 err_msg = call_res.error or "Judge model returned no structured decision."

@@ -14,11 +14,12 @@ from app.orchestration.budgets import (
     reserve_phase_allocations,
 )
 from app.orchestration.nodes.common import (
+    build_agent_phase_request,
     build_emitter,
     check_boundary_control,
     emitter_state_patch,
-    invoke_agent_safely,
-    worker_staging_patch,
+    execute_worker_phase,
+    scope_tool_records,
 )
 from app.orchestration.state import (
     DebateGraphState,
@@ -30,26 +31,19 @@ from app.orchestration.validation import (
     compute_identical_path_groups,
     is_substantive_proposal,
 )
-from app.schemas.agent import (
-    AgentErrorInfo,
-    AgentPhaseRequest,
-    AgentPhaseResult,
-    DebatePhase,
-    PhaseOutcome,
-)
-from app.schemas.common import new_id, utc_now
-from app.schemas.debate import AgentFailureRecord, ExecutionStatus, ExperimentMode, StopReason
+from app.schemas.agent import SafeAgentError
+from app.schemas.common import DebatePhase, ExecutionStatus, new_id, utc_now
+from app.schemas.debate import AgentPhaseResult
 from app.schemas.events import DebateEventType
 from app.schemas.evidence import EvidenceRecord
-from app.schemas.navigation import PathResult, VerificationResult
-
-PROPOSAL_ALLOWED_TOOLS = [
-    "get_environment",
-    "get_constraints",
-    "generate_path",
-    "evaluate_path",
-    "submit_proposal",
-]
+from app.schemas.navigation import PathResultAdapter, VerificationResultAdapter
+from app.schemas.orchestration import (
+    AgentFailureRecord,
+    DebateStatus,
+    ExperimentMode,
+    OrchestrationPhase,
+    StopReason,
+)
 
 
 async def proposal_dispatch_node(
@@ -60,13 +54,14 @@ async def proposal_dispatch_node(
     abort, ctrl_patch = await check_boundary_control(
         state,
         runtime,
-        phase=DebatePhase.PROPOSAL,
+        phase=OrchestrationPhase.PROPOSAL,
     )
     if abort:
         return ctrl_patch
 
     config = parse_config(state)
     ledger = parse_ledger(state)
+    deadline_dt = datetime.fromisoformat(state["deadline_at"])
 
     requests_spec = [
         (
@@ -90,14 +85,14 @@ async def proposal_dispatch_node(
         ledger,
         config.budgets,
         requests_spec,
-        timeout_s=config.budgets.per_call_timeout_s,
+        deadline_utc=deadline_dt,
         reserve_judge_calls=reserve_judge,
     )
 
     if not allocations:
         ctrl_patch.update(
             {
-                "status": ExecutionStatus.FAILED.value,
+                "status": DebateStatus.FAILED.value,
                 "stop_reason": StopReason.BUDGET_EXHAUSTED.value,
                 "degraded_reasons": rejected or ["Insufficient budget for proposal generation."],
                 "budget_ledger": updated_ledger.model_dump(mode="json"),
@@ -105,15 +100,13 @@ async def proposal_dispatch_node(
         )
         return ctrl_patch
 
-    pending_map: dict[str, dict[str, Any]] = {}
-    for op_id, alloc in allocations.items():
-        pending_map[op_id] = alloc.model_dump(mode="json")
-
     ctrl_patch.update(
         {
-            "phase": DebatePhase.PROPOSAL.value,
+            "phase": OrchestrationPhase.PROPOSAL.value,
             "budget_ledger": updated_ledger.model_dump(mode="json"),
-            "pending_refinement_targets": pending_map,
+            "pending_refinement_targets": {
+                op_id: alloc.model_dump(mode="json") for op_id, alloc in allocations.items()
+            },
         }
     )
     return ctrl_patch
@@ -126,7 +119,6 @@ def fan_out_proposals(state: DebateGraphState) -> list[Send] | str:
 
     config = parse_config(state)
     allocations = state.get("pending_refinement_targets", {})
-    deadline_dt = datetime.fromisoformat(state["deadline_at"])
     sends: list[Send] = []
 
     for agent in config.agents:
@@ -141,28 +133,21 @@ def fan_out_proposals(state: DebateGraphState) -> list[Send] | str:
         if alloc_raw is None:
             continue
 
-        # STRICT PROPOSAL ISOLATION: visible_proposals / candidates / evidence / messages are empty.
-        req = AgentPhaseRequest(
-            session_id=config.session_id,
-            attempt=config.attempt,
-            round=0,
-            phase=DebatePhase.PROPOSAL,
-            operation_id=op_id,
-            environment=config.environment,
-            robot=config.robot,
-            mission=config.mission,
+        req = build_agent_phase_request(
+            config=config,
             agent=agent,
-            visible_proposals=[],
-            visible_candidates={},
-            visible_evidence={},
-            visible_messages=[],
-            visible_challenges=[],
-            incoming_challenges=[],
-            allowed_tools=list(PROPOSAL_ALLOWED_TOOLS),
+            phase=DebatePhase.PROPOSAL,
+            round_number=0,
+            operation_id=op_id,
             budget=alloc_raw,
-            deadline_at=deadline_dt,
         )
-        sends.append(Send("proposal_worker", {"request": req.model_dump(mode="json")}))
+        timeout_s = min(config.budgets.per_call_timeout_s, agent.model_profile.timeout_s)
+        sends.append(
+            Send(
+                "proposal_worker",
+                {"request": req.model_dump(mode="json"), "call_timeout_s": timeout_s},
+            )
+        )
 
     if not sends:
         return "finalize"
@@ -174,15 +159,7 @@ async def proposal_worker_node(
     runtime: Runtime[GraphRuntimeContext],
 ) -> dict[str, Any]:
     """Execute one isolated agent proposal call and stage result for the barrier."""
-    req = AgentPhaseRequest.model_validate(arg["request"])
-    result, newly_emitted, pub_failures, ev_degraded = await invoke_agent_safely(req, runtime)
-    return worker_staging_patch(
-        req.operation_id,
-        result,
-        newly_emitted,
-        pub_failures,
-        ev_degraded,
-    )
+    return await execute_worker_phase(arg, runtime)
 
 
 async def proposal_barrier_node(
@@ -196,7 +173,8 @@ async def proposal_barrier_node(
     config = parse_config(state)
     ledger = parse_ledger(state)
     emitter = build_emitter(state, runtime)
-    expected_rev = config.environment.revision
+    nav_recorder = runtime.context.navigation_recorder
+    expected_rev = config.environment_summary.environment_revision
     staged = state.get("staged_phase_results", {})
 
     new_proposals: dict[str, dict[str, Any]] = {}
@@ -204,8 +182,10 @@ async def proposal_barrier_node(
     new_evidence: dict[str, dict[str, Any]] = {}
     new_failures: list[dict[str, Any]] = []
     new_tools: list[dict[str, Any]] = []
-
     substantive_agents: list[str] = []
+
+    recorded_cands = nav_recorder.all_candidates() if nav_recorder is not None else {}
+    recorded_vers = nav_recorder.all_verifications() if nav_recorder is not None else {}
 
     # Process deterministically in configured agent_order regardless of completion order
     for agent in config.agents:
@@ -221,19 +201,28 @@ async def proposal_barrier_node(
             continue
 
         res = AgentPhaseResult.model_validate(raw_res)
+        failed_tools = sum(1 for tr in res.trace.tool_calls if tr.status in ("rejected", "error"))
+        failed_models = (
+            1
+            if res.status in (ExecutionStatus.PROVIDER_ERROR, ExecutionStatus.INVALID_OUTPUT)
+            and res.usage.model_calls > 0
+            else 0
+        )
         ledger = reconcile_operation_usage(
             ledger,
             operation_id=res.operation_id,
             agent_id=agent.agent_id,
             usage=res.usage,
+            failed_model_calls=failed_models,
+            failed_tool_calls=failed_tools,
         )
 
-        for tr in res.tool_records:
+        for tr in scope_tool_records(res.trace.tool_calls, operation_id=res.operation_id):
             new_tools.append(tr.model_dump(mode="json"))
             await emitter.emit(
                 event_type=DebateEventType.TOOL_COMPLETED.value,
                 round_num=0,
-                phase=DebatePhase.PROPOSAL,
+                phase=OrchestrationPhase.PROPOSAL,
                 logical_key=f"tool_{tr.tool_call_id}",
                 agent_id=agent.agent_id,
                 payload=tr.model_dump(mode="json", by_alias=True),
@@ -244,70 +233,88 @@ async def proposal_barrier_node(
             or res.agent_id != agent.agent_id
             or res.phase != DebatePhase.PROPOSAL
         ):
-            fail = AgentFailureRecord(
-                failure_id=new_id("fail"),
-                operation_id=op_id,
-                agent_id=agent.agent_id,
-                phase=DebatePhase.PROPOSAL,
-                round=0,
-                code="IDENTITY_MISMATCH",
-                message="Returned proposal identity/phase did not match dispatched request.",
-                outcome=PhaseOutcome.INVALID_OUTPUT,
+            new_failures.append(
+                AgentFailureRecord(
+                    failure_id=new_id("fail"),
+                    operation_id=op_id,
+                    agent_id=agent.agent_id,
+                    phase=OrchestrationPhase.PROPOSAL,
+                    round_number=0,
+                    code="IDENTITY_MISMATCH",
+                    message="Returned proposal identity/phase did not match dispatched request.",
+                    outcome=ExecutionStatus.INVALID_OUTPUT,
+                ).model_dump(mode="json")
             )
-            new_failures.append(fail.model_dump(mode="json"))
             continue
 
-        if res.outcome != PhaseOutcome.SUCCESS or res.error is not None:
-            err = res.error or AgentErrorInfo(
-                code=f"PROPOSAL_{res.outcome.value.upper()}",
-                message=f"Agent proposal terminated with outcome '{res.outcome.value}'.",
+        # Gather candidates generated by this agent during the phase
+        agent_candidate_ids = list(dict.fromkeys([
+            *res.candidate_ids,
+            *res.trace.candidate_ids,
+            *([res.proposal.candidate_id] if res.proposal is not None else []),
+            *(tr.candidate_id for tr in res.trace.tool_calls if tr.candidate_id),
+        ]))
+        agent_cands: list[PathResultAdapter] = []
+        for cid in agent_candidate_ids:
+            cand = recorded_cands.get(cid)
+            if cand is not None:
+                agent_cands.append(cand)
+        if not agent_cands and nav_recorder is not None:
+            latest = nav_recorder.latest_candidate_for_agent(agent.agent_id)
+            if latest is not None:
+                agent_cands.append(latest)
+
+        if res.status != ExecutionStatus.SUCCESS or res.error is not None:
+            err = res.error or SafeAgentError(
+                code=f"PROPOSAL_{res.status.value.upper()}",
+                message=f"Agent proposal terminated with outcome '{res.status.value}'.",
             )
-            fail = AgentFailureRecord(
-                failure_id=new_id("fail"),
-                operation_id=op_id,
-                agent_id=agent.agent_id,
-                phase=DebatePhase.PROPOSAL,
-                round=0,
-                code=err.code,
-                message=err.message,
-                outcome=res.outcome,
+            new_failures.append(
+                AgentFailureRecord(
+                    failure_id=new_id("fail"),
+                    operation_id=op_id,
+                    agent_id=agent.agent_id,
+                    phase=OrchestrationPhase.PROPOSAL,
+                    round_number=0,
+                    code=err.code,
+                    message=err.message,
+                    outcome=res.status,
+                ).model_dump(mode="json")
             )
-            new_failures.append(fail.model_dump(mode="json"))
             await emitter.emit(
                 event_type=DebateEventType.AGENT_FAILED.value,
                 round_num=0,
-                phase=DebatePhase.PROPOSAL,
+                phase=OrchestrationPhase.PROPOSAL,
                 logical_key=f"fail_{op_id}",
                 agent_id=agent.agent_id,
-                payload={"code": err.code, "message": err.message, "outcome": res.outcome.value},
+                payload={"code": err.code, "message": err.message, "outcome": res.status.value},
             )
-            # Even if agent returned a partial candidate, keep M3 diagnostics if revision matches.
-            if not res.new_candidates:
+            if not agent_cands:
                 continue
 
-        # Validate returned candidates & verification evidence
-        cand_map: dict[str, PathResult] = {}
-        ver_map: dict[str, VerificationResult] = {}
+        cand_map: dict[str, PathResultAdapter] = {}
+        ver_map: dict[str, VerificationResultAdapter] = {}
 
-        for ver in res.new_evidence:
-            if ver.environment_revision == expected_rev:
+        for ev_id in [*res.evidence_ids, *res.trace.evidence_ids]:
+            ver = recorded_vers.get(ev_id)
+            if ver is not None and ver.environment_revision == expected_rev:
                 ver_map[ver.evidence_id] = ver
 
-        for cand in res.new_candidates:
+        for cand in agent_cands:
             if cand.agent_id != agent.agent_id:
                 new_failures.append(
                     AgentFailureRecord(
                         failure_id=new_id("fail"),
                         operation_id=op_id,
                         agent_id=agent.agent_id,
-                        phase=DebatePhase.PROPOSAL,
-                        round=0,
+                        phase=OrchestrationPhase.PROPOSAL,
+                        round_number=0,
                         code="WRONG_AGENT_CANDIDATE",
                         message=(
                             f"Agent emitted candidate '{cand.candidate_id}' "
                             "with mismatched agent_id."
                         ),
-                        outcome=PhaseOutcome.INVALID_OUTPUT,
+                        outcome=ExecutionStatus.INVALID_OUTPUT,
                     ).model_dump(mode="json")
                 )
                 continue
@@ -317,20 +324,22 @@ async def proposal_barrier_node(
                         failure_id=new_id("fail"),
                         operation_id=op_id,
                         agent_id=agent.agent_id,
-                        phase=DebatePhase.PROPOSAL,
-                        round=0,
+                        phase=OrchestrationPhase.PROPOSAL,
+                        round_number=0,
                         code="STALE_REVISION_CANDIDATE",
                         message=(
                             f"Candidate '{cand.candidate_id}' has stale revision "
                             f"{cand.environment_revision}."
                         ),
-                        outcome=PhaseOutcome.INVALID_OUTPUT,
+                        outcome=ExecutionStatus.INVALID_OUTPUT,
                     ).model_dump(mode="json")
                 )
                 continue
 
-            ver_obj = ver_map.get(cand.verification.evidence_id) or cand.verification
-            if ver_obj.environment_revision != expected_rev:
+            ver_obj = (
+                ver_map.get(cand.verification.evidence_id) if cand.verification else None
+            ) or cand.verification
+            if ver_obj is None or ver_obj.environment_revision != expected_rev:
                 continue
 
             ev_rec = EvidenceRecord(
@@ -351,7 +360,7 @@ async def proposal_barrier_node(
             await emitter.emit(
                 event_type=DebateEventType.PATH_GENERATED.value,
                 round_num=0,
-                phase=DebatePhase.PROPOSAL,
+                phase=OrchestrationPhase.PROPOSAL,
                 logical_key=f"path_gen_{cand.candidate_id}",
                 agent_id=agent.agent_id,
                 payload={
@@ -359,15 +368,15 @@ async def proposal_barrier_node(
                     "revision": cand.revision,
                     "algorithm": cand.algorithm.value,
                     "objective": cand.objective.value,
-                    "outcome": cand.outcome.value,
-                    "path": cand.path,
+                    "status": cand.status.value,
+                    "path": [p.model_dump(mode="json") for p in cand.path] if cand.path else None,
                     "pathHash": cand.path_hash,
                 },
             )
             await emitter.emit(
                 event_type=DebateEventType.PATH_VERIFIED.value,
                 round_num=0,
-                phase=DebatePhase.PROPOSAL,
+                phase=OrchestrationPhase.PROPOSAL,
                 logical_key=f"path_ver_{ver_obj.evidence_id}",
                 agent_id=agent.agent_id,
                 payload={
@@ -389,9 +398,11 @@ async def proposal_barrier_node(
             and prop.agent_id == agent.agent_id
             and prop.environment_revision == expected_rev
         ):
-            prop_cand = cand_map.get(prop.candidate_id) if prop.candidate_id else None
+            prop_cand = cand_map.get(prop.candidate_id)
             prop_ver = (
-                ver_map.get(prop_cand.verification.evidence_id) if prop_cand is not None else None
+                ver_map.get(prop_cand.verification.evidence_id)
+                if prop_cand is not None and prop_cand.verification is not None
+                else None
             )
             ok, reason = is_substantive_proposal(
                 prop,
@@ -405,7 +416,7 @@ async def proposal_barrier_node(
                 await emitter.emit(
                     event_type=DebateEventType.PROPOSAL_RECEIVED.value,
                     round_num=0,
-                    phase=DebatePhase.PROPOSAL,
+                    phase=OrchestrationPhase.PROPOSAL,
                     logical_key=f"prop_{prop.proposal_id}",
                     agent_id=agent.agent_id,
                     payload={
@@ -422,15 +433,15 @@ async def proposal_barrier_node(
                         failure_id=new_id("fail"),
                         operation_id=op_id,
                         agent_id=agent.agent_id,
-                        phase=DebatePhase.PROPOSAL,
-                        round=0,
+                        phase=OrchestrationPhase.PROPOSAL,
+                        round_number=0,
                         code="NON_SUBSTANTIVE_PROPOSAL",
                         message=reason,
-                        outcome=PhaseOutcome.NO_CANDIDATE,
+                        outcome=ExecutionStatus.NO_CANDIDATE,
                     ).model_dump(mode="json")
                 )
 
-    parsed_candidates = {k: PathResult.model_validate(v) for k, v in new_candidates.items()}
+    parsed_candidates = {k: PathResultAdapter.model_validate(v) for k, v in new_candidates.items()}
     identical_groups = compute_identical_path_groups(parsed_candidates)
     notes: list[str] = []
     if identical_groups:
@@ -440,7 +451,7 @@ async def proposal_barrier_node(
         )
 
     patch: dict[str, Any] = {
-        "phase": DebatePhase.BARRIER.value,
+        "phase": OrchestrationPhase.BARRIER.value,
         "staged_phase_results": {"__clear__": True},
         "pending_refinement_targets": {},
         "budget_ledger": ledger.model_dump(mode="json"),
@@ -458,12 +469,12 @@ async def proposal_barrier_node(
             patch["is_degraded"] = True
             patch["stop_reason"] = StopReason.INSUFFICIENT_PROPOSALS.value
             if len(substantive_agents) == 0:
-                patch["status"] = ExecutionStatus.FAILED.value
+                patch["status"] = DebateStatus.FAILED.value
                 patch["degraded_reasons"] = [
                     "Competitive debate failed: zero substantive proposals survived the barrier."
                 ]
             else:
-                patch["status"] = ExecutionStatus.COMPLETED_DEGRADED.value
+                patch["status"] = DebateStatus.COMPLETED_DEGRADED.value
                 patch["degraded_reasons"] = [
                     f"Competitive debate degraded: only {len(substantive_agents)} "
                     "substantive proposal(s) survived the barrier (minimum 2 required)."
@@ -475,7 +486,6 @@ async def proposal_barrier_node(
                 "failed during proposal phase."
             ]
     else:
-        # Baseline modes explicitly bypass competitive debate requirements
         if len(substantive_agents) == 0:
             patch["degraded_reasons"] = ["Baseline run produced zero substantive candidates."]
 

@@ -7,25 +7,25 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from app.schemas.agent import DebatePhase
+from app.schemas.orchestration import OrchestrationPhase
 
 PHASE_SORT_ORDER: dict[str, int] = {
-    DebatePhase.INITIALIZE.value: 0,
-    DebatePhase.PROPOSAL.value: 1,
-    DebatePhase.BARRIER.value: 2,
-    DebatePhase.ARGUMENT.value: 3,
-    DebatePhase.CHALLENGE.value: 4,
-    DebatePhase.REBUTTAL.value: 5,
-    DebatePhase.REFINEMENT.value: 6,
-    DebatePhase.ROUND_DECISION.value: 7,
-    DebatePhase.EVALUATION.value: 8,
-    DebatePhase.JUDGE.value: 9,
-    DebatePhase.FINALIZE.value: 10,
+    OrchestrationPhase.INITIALIZE.value: 0,
+    OrchestrationPhase.PROPOSAL.value: 1,
+    OrchestrationPhase.BARRIER.value: 2,
+    OrchestrationPhase.ARGUMENT.value: 3,
+    OrchestrationPhase.CHALLENGE.value: 4,
+    OrchestrationPhase.REBUTTAL.value: 5,
+    OrchestrationPhase.REFINEMENT.value: 6,
+    OrchestrationPhase.ROUND_DECISION.value: 7,
+    OrchestrationPhase.EVALUATION.value: 8,
+    OrchestrationPhase.JUDGE.value: 9,
+    OrchestrationPhase.FINALIZE.value: 10,
 }
 
 _IMMUTABLE_CHALLENGE_FIELDS = (
     "challenge_id",
-    "round",
+    "round_number",
     "challenger_agent_id",
     "target_agent_id",
     "target_candidate_id",
@@ -120,6 +120,23 @@ def merge_challenges(
     return merged
 
 
+def _message_id_from_record(item: dict[str, Any]) -> str:
+    if "message_id" in item:
+        return str(item["message_id"])
+    return str(item["argument"]["message_id"])
+
+
+def _message_sort_key(item: dict[str, Any]) -> tuple[int, int, int, str, str]:
+    arg = item.get("argument", item)
+    return (
+        int(arg.get("round_number", arg.get("round", 0))),
+        PHASE_SORT_ORDER.get(str(arg.get("phase", "")), 99),
+        int(item.get("sequence", 0)),
+        str(arg.get("speaker_id", "")),
+        str(arg.get("message_id", "")),
+    )
+
+
 def merge_append_messages(
     existing: list[dict[str, Any]] | None,
     incoming: list[dict[str, Any]] | None,
@@ -127,11 +144,11 @@ def merge_append_messages(
     """Append-only deduplicated message merge with deterministic presentation ordering."""
     by_id: dict[str, dict[str, Any]] = {}
     for item in existing or []:
-        mid = str(item["message_id"])
+        mid = _message_id_from_record(item)
         by_id[mid] = copy.deepcopy(item)
 
     for item in incoming or []:
-        mid = str(item["message_id"])
+        mid = _message_id_from_record(item)
         if mid in by_id:
             if not _records_equal(by_id[mid], item):
                 raise StateConflictError(
@@ -140,17 +157,7 @@ def merge_append_messages(
         else:
             by_id[mid] = copy.deepcopy(item)
 
-    ordered = sorted(
-        by_id.values(),
-        key=lambda m: (
-            int(m.get("round", 0)),
-            PHASE_SORT_ORDER.get(str(m.get("phase", "")), 99),
-            int(m.get("sequence", 0)),
-            str(m.get("speaker_id", "")),
-            str(m.get("message_id", "")),
-        ),
-    )
-    return ordered
+    return sorted(by_id.values(), key=_message_sort_key)
 
 
 def make_unique_list_reducer(
@@ -230,12 +237,13 @@ def merge_rounds(
     existing: list[dict[str, Any]] | None,
     incoming: list[dict[str, Any]] | None,
 ) -> list[dict[str, Any]]:
-    """Merge DebateRound summaries keyed by round number, allowing round completion updates."""
+    """Merge DebateRound summaries keyed by round_number, allowing round completion updates."""
     by_round: dict[int, dict[str, Any]] = {}
     for item in existing or []:
-        by_round[int(item["round"])] = copy.deepcopy(item)
+        r = int(item.get("round_number", item.get("round", 0)))
+        by_round[r] = copy.deepcopy(item)
     for item in incoming or []:
-        r = int(item["round"])
+        r = int(item.get("round_number", item.get("round", 0)))
         by_round[r] = copy.deepcopy(item)
     return [by_round[k] for k in sorted(by_round)]
 

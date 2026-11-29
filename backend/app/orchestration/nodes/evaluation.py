@@ -27,18 +27,20 @@ from app.orchestration.state import (
     parse_config,
     parse_ledger,
 )
-from app.schemas.agent import Argument, ChallengeRecord, DebatePhase
-from app.schemas.common import utc_now
-from app.schemas.debate import (
-    AgentFailureRecord,
-    DebateRound,
-    ExperimentMode,
-    StopReason,
-)
+from app.schemas.common import DebatePhase, utc_now
 from app.schemas.events import DebateEventType
 from app.schemas.evidence import EvidenceRecord
 from app.schemas.judge import JudgeDecisionOutcome, JudgeVerdict
-from app.schemas.navigation import PathResult
+from app.schemas.navigation import PathResultAdapter
+from app.schemas.orchestration import (
+    AgentFailureRecord,
+    ChallengeRecord,
+    DebateRound,
+    ExperimentMode,
+    OrchestrationPhase,
+    RecordedArgument,
+    StopReason,
+)
 
 
 async def decide_round_node(
@@ -53,7 +55,7 @@ async def decide_round_node(
     abort, ctrl_patch = await check_boundary_control(
         state,
         runtime,
-        phase=DebatePhase.ROUND_DECISION,
+        phase=OrchestrationPhase.ROUND_DECISION,
     )
     if abort:
         continue_decision = False
@@ -62,20 +64,34 @@ async def decide_round_node(
     else:
         continue_decision, stop_reason, reason_text = decide_round_continuation(state, now=now)
 
-    round_msgs = [m for m in state.get("messages", []) if int(m.get("round", 0)) == current_round]
-    arg_ids = [m["message_id"] for m in round_msgs if m.get("phase") == DebatePhase.ARGUMENT.value]
-    reb_ids = [m["message_id"] for m in round_msgs if m.get("phase") == DebatePhase.REBUTTAL.value]
+    round_msgs = [
+        m
+        for m in state.get("messages", [])
+        if int(m.get("argument", m).get("round_number", m.get("round", 0))) == current_round
+    ]
+    arg_ids = [
+        str(m.get("argument", m)["message_id"])
+        for m in round_msgs
+        if m.get("argument", m).get("phase") == DebatePhase.ARGUMENT.value
+    ]
+    reb_ids = [
+        str(m.get("argument", m)["message_id"])
+        for m in round_msgs
+        if m.get("argument", m).get("phase") == DebatePhase.REBUTTAL.value
+    ]
     ch_ids = [
         k
         for k, v in state.get("challenges", {}).items()
-        if int(v.get("round", 0)) == current_round and v.get("status") != "rejected"
+        if int(v.get("round_number", v.get("round", 0))) == current_round
+        and v.get("status") != "rejected"
     ]
     refined_ids = [
         k
         for k, v in state.get("candidates", {}).items()
         if v.get("parent_candidate_id") is not None
         and any(
-            int(rr.get("round", 0)) == current_round and rr.get("agent_id") == v.get("agent_id")
+            int(rr.get("round_number", rr.get("round", 0))) == current_round
+            and rr.get("agent_id") == v.get("agent_id")
             for rr in state.get("refinement_requests", [])
         )
     ]
@@ -85,7 +101,7 @@ async def decide_round_node(
 
     started_at_str = state.get("active_round_started_at") or now.isoformat()
     round_rec = DebateRound(
-        round=current_round,
+        round_number=current_round,
         started_at=datetime.fromisoformat(started_at_str),
         completed_at=now,
         argument_message_ids=arg_ids,
@@ -101,7 +117,7 @@ async def decide_round_node(
     await emitter.emit(
         event_type=DebateEventType.ROUND_COMPLETED.value,
         round_num=current_round,
-        phase=DebatePhase.ROUND_DECISION,
+        phase=OrchestrationPhase.ROUND_DECISION,
         logical_key=f"round_done_{current_round}",
         payload={
             "round": current_round,
@@ -114,7 +130,7 @@ async def decide_round_node(
     )
 
     patch: dict[str, Any] = {
-        "phase": DebatePhase.ROUND_DECISION.value,
+        "phase": OrchestrationPhase.ROUND_DECISION.value,
         "rounds": [round_rec.model_dump(mode="json")],
         "stop_reason": stop_reason.value if stop_reason else state.get("stop_reason"),
     }
@@ -140,8 +156,12 @@ async def evaluation_node(
     runtime: Runtime[GraphRuntimeContext],
 ) -> dict[str, Any]:
     """Run deterministic candidate eligibility filtering, normalization, scoring, and ranking."""
+    del runtime
     config = parse_config(state)
-    candidates = {k: PathResult.model_validate(v) for k, v in state.get("candidates", {}).items()}
+    env_rev = config.environment_summary.environment_revision
+    candidates = {
+        k: PathResultAdapter.model_validate(v) for k, v in state.get("candidates", {}).items()
+    }
     evidence_store = {
         k: EvidenceRecord.model_validate(v) for k, v in state.get("evidence", {}).items()
     }
@@ -151,7 +171,8 @@ async def evaluation_node(
         candidates,
         evidence_store,
         config.judge,
-        expected_revision=config.environment.revision,
+        expected_revision=env_rev,
+        environment_summary=config.environment_summary,
         failures=failures,
     )
 
@@ -166,14 +187,14 @@ async def evaluation_node(
     }
 
     patch: dict[str, Any] = {
-        "phase": DebatePhase.EVALUATION.value,
+        "phase": OrchestrationPhase.EVALUATION.value,
         "evaluation_summary": serialized_summary,
     }
     if not summary.eligible_candidates:
         verdict = build_no_candidate_verdict(
             summary,
             config.judge,
-            environment_revision=config.environment.revision,
+            environment_revision=env_rev,
         )
         patch["verdict"] = verdict.model_dump(mode="json")
         if state.get("stop_reason") is None:
@@ -197,7 +218,7 @@ async def judge_node(
     abort, ctrl_patch = await check_boundary_control(
         state,
         runtime,
-        phase=DebatePhase.JUDGE,
+        phase=OrchestrationPhase.JUDGE,
     )
     if abort:
         return ctrl_patch
@@ -205,12 +226,15 @@ async def judge_node(
     config = parse_config(state)
     ledger = parse_ledger(state)
     emitter = build_emitter(state, runtime)
+    env_rev = config.environment_summary.environment_revision
 
-    candidates = {k: PathResult.model_validate(v) for k, v in state.get("candidates", {}).items()}
+    candidates = {
+        k: PathResultAdapter.model_validate(v) for k, v in state.get("candidates", {}).items()
+    }
     evidence_store = {
         k: EvidenceRecord.model_validate(v) for k, v in state.get("evidence", {}).items()
     }
-    messages = [Argument.model_validate(m) for m in state.get("messages", [])]
+    messages = [RecordedArgument.model_validate(m) for m in state.get("messages", [])]
     challenges = [ChallengeRecord.model_validate(c) for c in state.get("challenges", {}).values()]
     failures = [AgentFailureRecord.model_validate(f) for f in state.get("failures", [])]
 
@@ -218,14 +242,15 @@ async def judge_node(
         candidates,
         evidence_store,
         config.judge,
-        expected_revision=config.environment.revision,
+        expected_revision=env_rev,
+        environment_summary=config.environment_summary,
         failures=failures,
     )
 
     await emitter.emit(
         event_type=DebateEventType.JUDGE_STARTED.value,
         round_num=state["round"],
-        phase=DebatePhase.JUDGE,
+        phase=OrchestrationPhase.JUDGE,
         logical_key="judge_started",
         payload={
             "eligibleCount": len(summary.ranked_candidates),
@@ -261,28 +286,34 @@ async def judge_node(
     judge_op_id = make_operation_id(
         config.session_id,
         config.attempt,
-        DebatePhase.JUDGE,
+        OrchestrationPhase.JUDGE,
         state["round"],
         "judge",
+    )
+    failed_judge = (
+        1
+        if verdict.fallback_used and verdict.judge_usage.model_calls > 0
+        else len(verdict.validation_errors)
     )
     ledger = reconcile_operation_usage(
         ledger,
         operation_id=judge_op_id,
         agent_id="judge",
         usage=verdict.judge_usage,
+        failed_model_calls=failed_judge,
         is_judge=True,
     )
 
     await emitter.emit(
         event_type=DebateEventType.JUDGE_VERDICT.value,
         round_num=state["round"],
-        phase=DebatePhase.JUDGE,
+        phase=OrchestrationPhase.JUDGE,
         logical_key="judge_verdict",
         payload=verdict.model_dump(mode="json", by_alias=True),
     )
 
     patch: dict[str, Any] = {
-        "phase": DebatePhase.JUDGE.value,
+        "phase": OrchestrationPhase.JUDGE.value,
         "budget_ledger": ledger.model_dump(mode="json"),
         "verdict": verdict.model_dump(mode="json"),
     }
@@ -312,7 +343,10 @@ async def degraded_insufficient_node(
     """Produce explicit degraded/failed outcome when <2 substantive proposals survive barrier."""
     config = parse_config(state)
     emitter = build_emitter(state, runtime)
-    candidates = {k: PathResult.model_validate(v) for k, v in state.get("candidates", {}).items()}
+    env_rev = config.environment_summary.environment_revision
+    candidates = {
+        k: PathResultAdapter.model_validate(v) for k, v in state.get("candidates", {}).items()
+    }
     evidence_store = {
         k: EvidenceRecord.model_validate(v) for k, v in state.get("evidence", {}).items()
     }
@@ -322,7 +356,8 @@ async def degraded_insufficient_node(
         candidates,
         evidence_store,
         config.judge,
-        expected_revision=config.environment.revision,
+        expected_revision=env_rev,
+        environment_summary=config.environment_summary,
         failures=failures,
     )
 
@@ -354,7 +389,7 @@ async def degraded_insufficient_node(
         anchors=config.judge.anchors,
         score_tolerance=config.judge.score_tolerance,
         tie_break_policy=config.judge.tie_break_policy,
-        environment_revision=config.environment.revision,
+        environment_revision=env_rev,
         fallback_used=False,
         degraded_ai_judgment=True,
         fallback_reason=reason,
@@ -367,13 +402,13 @@ async def degraded_insufficient_node(
         await emitter.emit(
             event_type=DebateEventType.EXECUTION_FAILED.value,
             round_num=0,
-            phase=DebatePhase.BARRIER,
+            phase=OrchestrationPhase.BARRIER,
             logical_key="insufficient_zero_proposals",
             payload={"reason": reason, "stopReason": StopReason.INSUFFICIENT_PROPOSALS.value},
         )
 
     patch: dict[str, Any] = {
-        "phase": DebatePhase.EVALUATION.value,
+        "phase": OrchestrationPhase.EVALUATION.value,
         "verdict": verdict.model_dump(mode="json"),
     }
     patch.update(emitter_state_patch(emitter))

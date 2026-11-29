@@ -12,22 +12,21 @@ from langgraph.types import interrupt
 from app.orchestration.conditions import apply_human_interventions
 from app.orchestration.events import EventEmitter
 from app.orchestration.state import DebateGraphState, GraphRuntimeContext, parse_config
-from app.schemas.agent import (
-    AgentErrorInfo,
-    AgentPhaseRequest,
-    AgentPhaseResult,
-    AgentProposal,
-    Argument,
-    ChallengeRecord,
-    DebatePhase,
-    PhaseOutcome,
-    ResourceUsage,
-)
-from app.schemas.common import utc_now
-from app.schemas.debate import AgentFailureRecord, ExecutionStatus, StopReason
+from app.schemas.agent import AgentConfig, ExecutionBudget, SafeAgentError, UsageMetrics
+from app.schemas.common import DebatePhase, ExecutionStatus, utc_now
+from app.schemas.debate import AgentPhaseRequest, AgentPhaseResult, AgentProposal
 from app.schemas.events import DebateEventType
 from app.schemas.evidence import EvidenceRecord
-from app.schemas.navigation import PathResult, VerificationResult
+from app.schemas.navigation import PathResultAdapter, VerificationResultAdapter
+from app.schemas.orchestration import (
+    AgentFailureRecord,
+    ChallengeRecord,
+    DebateConfig,
+    DebateStatus,
+    OrchestrationPhase,
+    StopReason,
+)
+from app.schemas.trace import AgentExecutionTrace, ToolCallRecord
 
 
 def build_emitter(state: DebateGraphState, runtime: Runtime[GraphRuntimeContext]) -> EventEmitter:
@@ -56,7 +55,7 @@ async def check_boundary_control(
     state: DebateGraphState,
     runtime: Runtime[GraphRuntimeContext],
     *,
-    phase: DebatePhase,
+    phase: OrchestrationPhase,
 ) -> tuple[bool, dict[str, Any]]:
     """
     Check cancellation, pause/resume, deadline, and queued human interventions at a safe boundary.
@@ -78,7 +77,7 @@ async def check_boundary_control(
         )
         patch.update(
             {
-                "status": ExecutionStatus.CANCELLED.value,
+                "status": DebateStatus.CANCELLED.value,
                 "stop_reason": StopReason.CANCELLED.value,
             }
         )
@@ -135,7 +134,7 @@ async def check_boundary_control(
                     )
                     patch.update(
                         {
-                            "status": ExecutionStatus.CANCELLED.value,
+                            "status": DebateStatus.CANCELLED.value,
                             "stop_reason": StopReason.CANCELLED.value,
                         }
                     )
@@ -163,9 +162,41 @@ async def check_boundary_control(
     return False, patch
 
 
+def _error_phase_result(
+    request: AgentPhaseRequest,
+    *,
+    status: ExecutionStatus,
+    usage: UsageMetrics,
+    error: SafeAgentError,
+) -> AgentPhaseResult:
+    trace = AgentExecutionTrace(
+        operation_id=request.operation_id,
+        session_id=request.session_id,
+        agent_id=request.agent_config.agent_id,
+        phase=request.phase,
+        round_number=request.round_number,
+        status=status,
+        usage=usage,
+        error=error,
+    )
+    return AgentPhaseResult(
+        operation_id=request.operation_id,
+        session_id=request.session_id,
+        agent_id=request.agent_config.agent_id,
+        phase=request.phase,
+        round_number=request.round_number,
+        status=status,
+        usage=usage,
+        trace=trace,
+        error=error,
+    )
+
+
 async def invoke_agent_safely(
     request: AgentPhaseRequest,
     runtime: Runtime[GraphRuntimeContext],
+    *,
+    call_timeout_s: float = 30.0,
 ) -> tuple[AgentPhaseResult, list[str], list[AgentFailureRecord], bool]:
     """
     Invoke Member 1 AgentRuntime safely inside concurrency semaphore and deadline bounds.
@@ -177,21 +208,21 @@ async def invoke_agent_safely(
         deps.event_sink,
         session_id=request.session_id,
         attempt=request.attempt,
-        environment_revision=request.environment.revision,
+        environment_revision=request.environment_revision,
     )
+    agent_id = request.agent_config.agent_id
 
     if await deps.control.is_cancelled(request.session_id, request.attempt):
         return (
-            AgentPhaseResult(
-                operation_id=request.operation_id,
-                agent_id=request.agent.agent_id,
-                phase=request.phase,
-                round=request.round,
-                outcome=PhaseOutcome.CANCELLED,
-                error=AgentErrorInfo(
+            _error_phase_result(
+                request,
+                status=ExecutionStatus.CANCELLED,
+                usage=UsageMetrics(),
+                error=SafeAgentError(
                     code="CANCELLED_BEFORE_EXECUTION",
                     message="Execution cancelled prior to launching agent call.",
                     retryable=False,
+                    phase=request.phase,
                 ),
             ),
             emitter.newly_emitted_ids,
@@ -199,19 +230,19 @@ async def invoke_agent_safely(
             bool(emitter.publish_failures),
         )
 
-    remaining_deadline_s = (request.deadline_at - utc_now()).total_seconds()
+    deadline_dt = request.budget.deadline_utc or deps.deadline_dt
+    remaining_deadline_s = (deadline_dt - utc_now()).total_seconds()
     if remaining_deadline_s <= 0.0:
         return (
-            AgentPhaseResult(
-                operation_id=request.operation_id,
-                agent_id=request.agent.agent_id,
-                phase=request.phase,
-                round=request.round,
-                outcome=PhaseOutcome.TIMEOUT,
-                error=AgentErrorInfo(
+            _error_phase_result(
+                request,
+                status=ExecutionStatus.BUDGET_EXHAUSTED,
+                usage=UsageMetrics(),
+                error=SafeAgentError(
                     code="DEADLINE_EXCEEDED",
                     message="Execution deadline expired prior to launching agent call.",
                     retryable=False,
+                    phase=request.phase,
                 ),
             ),
             emitter.newly_emitted_ids,
@@ -219,20 +250,19 @@ async def invoke_agent_safely(
             bool(emitter.publish_failures),
         )
 
-    call_timeout = min(request.budget.timeout_s, remaining_deadline_s)
+    effective_timeout = max(0.05, min(call_timeout_s, remaining_deadline_s))
     async with deps.concurrency_semaphore:
         if await deps.control.is_cancelled(request.session_id, request.attempt):
             return (
-                AgentPhaseResult(
-                    operation_id=request.operation_id,
-                    agent_id=request.agent.agent_id,
-                    phase=request.phase,
-                    round=request.round,
-                    outcome=PhaseOutcome.CANCELLED,
-                    error=AgentErrorInfo(
+                _error_phase_result(
+                    request,
+                    status=ExecutionStatus.CANCELLED,
+                    usage=UsageMetrics(),
+                    error=SafeAgentError(
                         code="CANCELLED_IN_QUEUE",
                         message="Execution cancelled while waiting for concurrency slot.",
                         retryable=False,
+                        phase=request.phase,
                     ),
                 ),
                 emitter.newly_emitted_ids,
@@ -242,19 +272,21 @@ async def invoke_agent_safely(
 
         await emitter.emit(
             event_type=DebateEventType.AGENT_STARTED.value,
-            round_num=request.round,
+            round_num=request.round_number,
             phase=request.phase,
             logical_key=f"agent_start_{request.operation_id}",
-            agent_id=request.agent.agent_id,
+            agent_id=agent_id,
             payload={
                 "operationId": request.operation_id,
                 "phase": request.phase.value,
-                "round": request.round,
+                "round": request.round_number,
             },
         )
 
         try:
-            result = await asyncio.wait_for(deps.runtime.execute(request), timeout=call_timeout)
+            result = await asyncio.wait_for(
+                deps.runtime.execute(request), timeout=effective_timeout
+            )
             return (
                 result,
                 emitter.newly_emitted_ids,
@@ -263,17 +295,15 @@ async def invoke_agent_safely(
             )
         except TimeoutError:
             return (
-                AgentPhaseResult(
-                    operation_id=request.operation_id,
-                    agent_id=request.agent.agent_id,
-                    phase=request.phase,
-                    round=request.round,
-                    outcome=PhaseOutcome.TIMEOUT,
-                    usage=ResourceUsage(model_calls=1, failed_model_calls=1),
-                    error=AgentErrorInfo(
+                _error_phase_result(
+                    request,
+                    status=ExecutionStatus.BUDGET_EXHAUSTED,
+                    usage=UsageMetrics(model_calls=1),
+                    error=SafeAgentError(
                         code="AGENT_TIMEOUT",
-                        message=f"Agent invocation timed out after {call_timeout:.2f}s.",
+                        message=f"Agent invocation timed out after {effective_timeout:.2f}s.",
                         retryable=True,
+                        phase=request.phase,
                     ),
                 ),
                 emitter.newly_emitted_ids,
@@ -282,17 +312,15 @@ async def invoke_agent_safely(
             )
         except Exception as exc:
             return (
-                AgentPhaseResult(
-                    operation_id=request.operation_id,
-                    agent_id=request.agent.agent_id,
-                    phase=request.phase,
-                    round=request.round,
-                    outcome=PhaseOutcome.PROVIDER_ERROR,
-                    usage=ResourceUsage(model_calls=1, failed_model_calls=1),
-                    error=AgentErrorInfo(
+                _error_phase_result(
+                    request,
+                    status=ExecutionStatus.PROVIDER_ERROR,
+                    usage=UsageMetrics(model_calls=1),
+                    error=SafeAgentError(
                         code="AGENT_RUNTIME_EXCEPTION",
                         message=f"Agent invocation raised {type(exc).__name__}: {exc}",
                         retryable=False,
+                        phase=request.phase,
                     ),
                 ),
                 emitter.newly_emitted_ids,
@@ -321,35 +349,143 @@ def worker_staging_patch(
     return patch
 
 
+async def execute_worker_phase(
+    arg: dict[str, Any],
+    runtime: Runtime[GraphRuntimeContext],
+) -> dict[str, Any]:
+    """Shared worker execution wrapper honoring both per-call budget and model timeout."""
+    req = AgentPhaseRequest.model_validate(arg["request"])
+    timeout_s = float(arg.get("call_timeout_s", req.agent_config.model_profile.timeout_s))
+    result, newly_emitted, pub_failures, ev_degraded = await invoke_agent_safely(
+        req,
+        runtime,
+        call_timeout_s=timeout_s,
+    )
+    return worker_staging_patch(
+        req.operation_id,
+        result,
+        newly_emitted,
+        pub_failures,
+        ev_degraded,
+    )
+
+
+def scope_tool_records(
+    tool_calls: list[ToolCallRecord],
+    *,
+    operation_id: str,
+) -> list[ToolCallRecord]:
+    """Scope LLM-provided tool_call_ids by operation_id and index to avoid cross-agent conflicts."""
+    scoped: list[ToolCallRecord] = []
+    prefix = f"{operation_id}:"
+    for idx, tr in enumerate(tool_calls):
+        if tr.tool_call_id.startswith(prefix):
+            scoped.append(tr)
+        else:
+            scoped_id = f"{operation_id}:{idx}:{tr.tool_call_id}"[:128]
+            scoped.append(tr.model_copy(update={"tool_call_id": scoped_id}))
+    return scoped
+
+
 def build_public_snapshot(
     state: DebateGraphState,
 ) -> tuple[
-    list[AgentProposal],
-    dict[str, PathResult],
-    dict[str, VerificationResult],
-    list[Argument],
+    dict[str, AgentProposal],
+    dict[str, PathResultAdapter],
+    dict[str, VerificationResultAdapter],
     list[ChallengeRecord],
 ]:
-    """Construct an immutable public snapshot of verified proposals, evidence, and messages."""
-    proposals = [
-        AgentProposal.model_validate(v)
+    """Construct an immutable public snapshot of verified proposals, paths, and challenges."""
+    proposals = {
+        k: AgentProposal.model_validate(state["initial_proposals"][k])
         for k in sorted(state.get("initial_proposals", {}))
-        for v in [state["initial_proposals"][k]]
-    ]
-    candidates = {k: PathResult.model_validate(v) for k, v in state.get("candidates", {}).items()}
-    evidence = {
-        k: EvidenceRecord.model_validate(v).verification
-        for k, v in state.get("evidence", {}).items()
     }
-    messages = [
-        Argument.model_validate(m)
-        for m in state.get("messages", [])
-        if m.get("status") != "rejected"
-    ]
+    candidates = {
+        k: PathResultAdapter.model_validate(state["candidates"][k])
+        for k in sorted(state.get("candidates", {}))
+    }
+    evidence_catalog = {
+        k: EvidenceRecord.model_validate(state["evidence"][k]).verification
+        for k in sorted(state.get("evidence", {}))
+    }
     challenges = [
-        ChallengeRecord.model_validate(c)
+        ChallengeRecord.model_validate(state["challenges"][k])
         for k in sorted(state.get("challenges", {}))
-        for c in [state["challenges"][k]]
-        if c.get("status") != "rejected"
+        if state["challenges"][k].get("status") != "rejected"
     ]
-    return proposals, candidates, evidence, messages, challenges
+    return proposals, candidates, evidence_catalog, challenges
+
+
+def build_agent_phase_request(
+    *,
+    config: DebateConfig,
+    agent: AgentConfig,
+    phase: DebatePhase,
+    round_number: int,
+    operation_id: str,
+    budget: dict[str, Any] | ExecutionBudget,
+    proposals_by_agent: dict[str, AgentProposal] | None = None,
+    candidates_by_id: dict[str, PathResultAdapter] | None = None,
+    evidence_catalog: dict[str, VerificationResultAdapter] | None = None,
+    incoming_challenges: list[ChallengeRecord] | None = None,
+) -> AgentPhaseRequest:
+    """Build a canonical Member 1 AgentPhaseRequest enforcing proposal isolation when applicable."""
+    budget_obj = (
+        budget
+        if isinstance(budget, ExecutionBudget)
+        else ExecutionBudget.model_validate(budget)
+    )
+    if phase == DebatePhase.PROPOSAL:
+        return AgentPhaseRequest(
+            operation_id=operation_id,
+            session_id=config.session_id,
+            attempt=config.attempt,
+            round_number=round_number,
+            phase=phase,
+            environment_revision=config.environment_summary.environment_revision,
+            agent_config=agent,
+            environment_summary=config.environment_summary,
+            mission_constraints=config.mission_constraints,
+            own_proposal=None,
+            own_candidates=[],
+            public_proposals=[],
+            public_candidates=[],
+            incoming_challenges=[],
+            evidence_catalog={},
+            budget=budget_obj,
+            cancelled=False,
+        )
+
+    prop_map = proposals_by_agent or {}
+    cand_map = candidates_by_id or {}
+    own_cands = sorted(
+        (c for c in cand_map.values() if c.agent_id == agent.agent_id),
+        key=lambda c: (c.revision, c.candidate_id),
+    )
+    all_cands = sorted(
+        cand_map.values(),
+        key=lambda c: (c.agent_id, c.revision, c.candidate_id),
+    )
+    incoming_args = [
+        ch.to_incoming_argument(config.session_id) for ch in (incoming_challenges or [])
+    ]
+
+    return AgentPhaseRequest(
+        operation_id=operation_id,
+        session_id=config.session_id,
+        attempt=config.attempt,
+        round_number=round_number,
+        phase=phase,
+        environment_revision=config.environment_summary.environment_revision,
+        agent_config=agent,
+        environment_summary=config.environment_summary,
+        mission_constraints=config.mission_constraints,
+        own_proposal=prop_map.get(agent.agent_id),
+        own_candidates=own_cands,
+        public_proposals=list(prop_map.values()),
+        public_candidates=all_cands,
+        incoming_challenges=incoming_args,
+        evidence_catalog=dict(evidence_catalog or {}),
+        budget=budget_obj,
+        cancelled=False,
+    )

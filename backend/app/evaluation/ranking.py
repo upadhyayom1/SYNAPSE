@@ -6,7 +6,6 @@ from dataclasses import dataclass
 
 from app.evaluation.eligibility import classify_no_eligible_outcome, filter_eligible_candidates
 from app.evaluation.scoring import score_candidate
-from app.schemas.debate import AgentFailureRecord
 from app.schemas.evidence import EvidenceRecord
 from app.schemas.judge import (
     CandidateScoreBreakdown,
@@ -15,14 +14,15 @@ from app.schemas.judge import (
     JudgeDecisionOutcome,
     TieBreakPolicy,
 )
-from app.schemas.navigation import PathResult
+from app.schemas.navigation import EnvironmentSummary, PathResultAdapter
+from app.schemas.orchestration import AgentFailureRecord
 
 
 @dataclass(slots=True)
 class EvaluationSummary:
     """Complete deterministic output of candidate eligibility, scoring, and ranking."""
 
-    eligible_candidates: list[PathResult]
+    eligible_candidates: list[PathResultAdapter]
     excluded_candidates: list[ExcludedCandidate]
     ranked_candidates: list[CandidateScoreBreakdown]
     no_eligible_outcome: JudgeDecisionOutcome | None
@@ -50,23 +50,25 @@ def _rank_sort_key(
 
 
 def rank_candidates(
-    eligible_candidates: list[PathResult],
+    eligible_candidates: list[PathResultAdapter],
     judge_config: JudgeConfig,
 ) -> list[CandidateScoreBreakdown]:
     """Score and sort eligible candidates independently of agent completion order."""
     breakdowns = [score_candidate(candidate, judge_config) for candidate in eligible_candidates]
     breakdowns.sort(key=lambda b: _rank_sort_key(b, judge_config.tie_break_policy))
     return [
-        breakdown.model_copy(update={"rank": idx + 1}) for idx, breakdown in enumerate(breakdowns)
+        breakdown.model_copy(update={"rank": idx + 1})
+        for idx, breakdown in enumerate(breakdowns)
     ]
 
 
 def evaluate_candidates(
-    candidates: dict[str, PathResult],
+    candidates: dict[str, PathResultAdapter],
     evidence_store: dict[str, EvidenceRecord],
     judge_config: JudgeConfig,
     *,
     expected_revision: int,
+    environment_summary: EnvironmentSummary | None = None,
     failures: list[AgentFailureRecord] | None = None,
 ) -> EvaluationSummary:
     """Run eligibility filtering, normalization, weighted scoring, and ranking."""
@@ -74,6 +76,7 @@ def evaluate_candidates(
         candidates,
         evidence_store,
         expected_revision=expected_revision,
+        environment_summary=environment_summary,
     )
     if not eligible:
         outcome, reason = classify_no_eligible_outcome(candidates, failures)

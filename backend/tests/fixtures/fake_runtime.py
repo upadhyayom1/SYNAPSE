@@ -1,35 +1,50 @@
-"""Deterministic AgentRuntime, JudgeModelPort, and EventSink test doubles."""
+"""Deterministic AgentRuntime, JudgeModelPort, NavigationPort, and EventSink test doubles."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.orchestration.ports import JudgeModelCallResult
-from app.schemas.agent import (
-    AgentErrorInfo,
+from app.schemas.agent import ModelProfile, SafeAgentError, UsageMetrics
+from app.schemas.common import (
+    DebatePhase,
+    ExecutionStatus,
+    GridPoint,
+    ObjectiveType,
+    new_id,
+    stable_digest,
+)
+from app.schemas.debate import (
     AgentPhaseRequest,
     AgentPhaseResult,
     AgentProposal,
     Argument,
     ArgumentType,
-    ChallengeRecord,
-    DebatePhase,
-    ModelProfile,
-    PhaseOutcome,
-    RefinementRequest,
+    Claim,
     RequestedAction,
-    ResourceUsage,
     RoundRequest,
-    ToolExecutionRecord,
 )
-from app.schemas.common import new_id, stable_digest
 from app.schemas.events import DebateEvent
-from app.schemas.evidence import Claim, ClaimRelation
 from app.schemas.judge import AlternativeSummary, JudgeRawDecision
-from app.schemas.navigation import ObjectiveType, PathOutcome, PathResult, Violation
-from tests.fixtures.scenarios import make_path_result
+from app.schemas.navigation import (
+    EnvironmentSummary,
+    EvaluatePathRequest,
+    GeneratePathRequest,
+    MissionConstraints,
+    PathResultAdapter,
+    PathSearchStatus,
+    VerificationResultAdapter,
+    ViolationRecord,
+)
+from app.schemas.trace import AgentExecutionTrace, ToolCallRecord
+from tests.fixtures.scenarios import (
+    make_environment_summary,
+    make_mission_constraints,
+    make_path_result,
+)
 
 
 def default_candidate_for_agent(
@@ -38,12 +53,11 @@ def default_candidate_for_agent(
     revised: bool = False,
     parent_candidate_id: str | None = None,
     invalid_collision: bool = False,
-) -> PathResult:
-    """Build deterministic verified PathResult fixtures tailored to agent objectives."""
-    aid = req.agent.agent_id
-    rev = req.environment.revision
+) -> PathResultAdapter:
+    """Build deterministic verified PathResultAdapter fixtures tailored to agent objectives."""
+    aid = req.agent_config.agent_id
+    rev = req.environment_revision
 
-    # Carefully structured trade-offs so changing judge priorities changes the winner
     profiles: dict[ObjectiveType, dict[str, Any]] = {
         ObjectiveType.SHORTEST_PATH: {
             "distance_m": 14.0,
@@ -75,7 +89,7 @@ def default_candidate_for_agent(
     }
 
     base = profiles.get(
-        req.agent.objective,
+        req.agent_config.objective,
         {
             "distance_m": 16.0,
             "turns": 3,
@@ -88,7 +102,6 @@ def default_candidate_for_agent(
     )
 
     if revised:
-        # Refined candidate preserves safety while reducing distance & travel time
         base = {
             "distance_m": 14.8,
             "turns": 1,
@@ -102,12 +115,11 @@ def default_candidate_for_agent(
     cand_id = f"cand_{aid}_v{'2' if revised else '1'}_{req.session_id[-6:]}"
     violations = (
         [
-            Violation(
+            ViolationRecord(
                 code="OBSTACLE_COLLISION",
                 message="Path segment intersects obstacle cell (5, 9).",
-                cell=(5, 9),
-                segment_index=4,
-                severity="hard",
+                cell=GridPoint(row=5, col=9),
+                severity="error",
             )
         ]
         if invalid_collision
@@ -116,15 +128,14 @@ def default_candidate_for_agent(
     return make_path_result(
         candidate_id=cand_id,
         agent_id=aid,
-        objective=req.agent.objective,
-        algorithm=req.agent.default_planner,
+        objective=req.agent_config.objective,
+        algorithm=req.agent_config.default_planner,
         environment_revision=rev,
         revision=2 if revised else 1,
         parent_candidate_id=parent_candidate_id,
         path=base["path"],
-        outcome=PathOutcome.FOUND,
+        status=PathSearchStatus.FOUND,
         valid=not invalid_collision,
-        hard_constraints_satisfied=not invalid_collision,
         violations=violations,
         distance_m=base["distance_m"],
         turns=base["turns"],
@@ -134,6 +145,59 @@ def default_candidate_for_agent(
         compute_ms=base["compute_ms"],
         objective_cost=base["distance_m"],
     )
+
+
+class _FixtureNavigationBacking:
+    """In-memory NavigationPort backing FakeAgentRuntime to capture paths."""
+
+    def __init__(self) -> None:
+        self._queued: dict[tuple[str, str], PathResultAdapter] = {}
+        self._by_id: dict[str, PathResultAdapter] = {}
+
+    def register(self, key: tuple[str, str], cand: PathResultAdapter) -> None:
+        self._queued[key] = cand
+        self._by_id[cand.candidate_id] = cand
+
+    async def get_environment_summary(
+        self, session_id: str, environment_revision: int
+    ) -> EnvironmentSummary:
+        del session_id
+        return make_environment_summary(revision=environment_revision)
+
+    async def get_mission_constraints(
+        self, session_id: str, environment_revision: int
+    ) -> MissionConstraints:
+        del session_id
+        return make_mission_constraints(make_environment_summary(revision=environment_revision))
+
+    async def generate(self, request: GeneratePathRequest) -> PathResultAdapter:
+        key = (request.session_id, request.agent_id)
+        if key in self._queued:
+            return self._queued.pop(key)
+        return make_path_result(
+            candidate_id=f"cand_{request.agent_id}_r{request.revision}",
+            agent_id=request.agent_id,
+            objective=request.objective,
+            algorithm=request.algorithm,
+            environment_revision=request.environment_revision,
+            revision=request.revision,
+            parent_candidate_id=request.parent_candidate_id,
+        )
+
+    async def evaluate(self, request: EvaluatePathRequest) -> VerificationResultAdapter:
+        cand = self._by_id.get(request.candidate_id)
+        if cand is not None and cand.verification is not None:
+            return cand.verification
+        fallback = make_path_result(
+            candidate_id=request.candidate_id,
+            agent_id=request.agent_id,
+            objective=request.objective,
+            algorithm=request.algorithm,
+            environment_revision=request.environment_revision,
+            path=request.path,
+        )
+        assert fallback.verification is not None
+        return fallback.verification
 
 
 @dataclass
@@ -158,26 +222,82 @@ class FakeAgentRuntime:
     requests_log: list[AgentPhaseRequest] = field(default_factory=list)
     active_concurrency: int = 0
     max_observed_concurrency: int = 0
+    _nav_backing: _FixtureNavigationBacking = field(default_factory=_FixtureNavigationBacking)
+    _navigation: Any = field(init=False, default=None)
 
-    def _usage(self, *, tools: int = 1, model: int = 1) -> ResourceUsage:
+    def __post_init__(self) -> None:
+        self._navigation = self._nav_backing
+
+    def _usage(self, *, tools: int = 1, model: int = 1) -> UsageMetrics:
         if self.tokens_unavailable:
-            return ResourceUsage(
+            return UsageMetrics(
                 model_calls=model,
                 tool_calls=tools,
-                tokens_available=False,
-                actual_provider="fixture",
-                actual_model_id="deterministic-fixture-v1",
+                actual_provider="fake",
+                actual_model_id="deterministic-fake-v1",
             )
-        return ResourceUsage(
+        return UsageMetrics(
             model_calls=model,
             tool_calls=tools,
             input_tokens=120 * model,
             output_tokens=60 * model,
             total_tokens=180 * model,
-            tokens_available=True,
             latency_ms=4.0,
-            actual_provider="fixture",
-            actual_model_id="deterministic-fixture-v1",
+            actual_provider="fake",
+            actual_model_id="deterministic-fake-v1",
+        )
+
+    def _build_result(
+        self,
+        request: AgentPhaseRequest,
+        *,
+        status: ExecutionStatus,
+        usage: UsageMetrics,
+        proposal: AgentProposal | None = None,
+        argument: Argument | None = None,
+        refined_candidate: PathResultAdapter | None = None,
+        round_request: RoundRequest | None = None,
+        candidate_ids: list[str] | None = None,
+        evidence_ids: list[str] | None = None,
+        tool_calls: list[ToolCallRecord] | None = None,
+        error: SafeAgentError | None = None,
+        explanation: str = "",
+    ) -> AgentPhaseResult:
+        aid = request.agent_config.agent_id
+        tcs = tool_calls or []
+        cids = candidate_ids or []
+        eids = evidence_ids or []
+        trace = AgentExecutionTrace(
+            operation_id=request.operation_id,
+            session_id=request.session_id,
+            agent_id=aid,
+            phase=request.phase,
+            round_number=request.round_number,
+            status=status,
+            tool_calls=tcs,
+            candidate_ids=cids,
+            evidence_ids=eids,
+            public_explanation=explanation,
+            usage=usage,
+            error=error,
+        )
+        return AgentPhaseResult(
+            operation_id=request.operation_id,
+            session_id=request.session_id,
+            agent_id=aid,
+            phase=request.phase,
+            round_number=request.round_number,
+            status=status,
+            proposal=proposal,
+            argument=argument,
+            refined_candidate=refined_candidate,
+            round_request=round_request,
+            candidate_ids=cids,
+            evidence_ids=eids,
+            public_explanation=explanation,
+            trace=trace,
+            usage=usage,
+            error=error,
         )
 
     async def execute(self, request: AgentPhaseRequest) -> AgentPhaseResult:
@@ -185,102 +305,119 @@ class FakeAgentRuntime:
         self.active_concurrency += 1
         self.max_observed_concurrency = max(self.max_observed_concurrency, self.active_concurrency)
         try:
-            delay = self.delay_by_agent_s.get(request.agent.agent_id, 0.002)
+            aid = request.agent_config.agent_id
+            delay = self.delay_by_agent_s.get(aid, 0.002)
             if delay > 0:
                 await asyncio.sleep(delay)
 
-            aid = request.agent.agent_id
             rev = (
-                request.environment.revision + 99
+                request.environment_revision + 99
                 if (
-                    request.phase == DebatePhase.PROPOSAL and aid in self.stale_revision_in_proposal
+                    request.phase == DebatePhase.PROPOSAL
+                    and aid in self.stale_revision_in_proposal
                 )
-                else request.environment.revision
+                else request.environment_revision
             )
 
             if request.phase == DebatePhase.PROPOSAL:
                 if aid in self.timeout_agents_in_proposal:
-                    await asyncio.sleep(request.budget.timeout_s + 0.5)
+                    timeout_wait = 0.5
+                    await asyncio.sleep(timeout_wait + 0.5)
                 if aid in self.fail_agents_in_proposal:
-                    return AgentPhaseResult(
-                        operation_id=request.operation_id,
-                        agent_id=aid,
-                        phase=DebatePhase.PROPOSAL,
-                        round=0,
-                        outcome=PhaseOutcome.PROVIDER_ERROR,
-                        usage=ResourceUsage(model_calls=1, failed_model_calls=1),
-                        error=AgentErrorInfo(
+                    return self._build_result(
+                        request,
+                        status=ExecutionStatus.PROVIDER_ERROR,
+                        usage=UsageMetrics(model_calls=1),
+                        error=SafeAgentError(
                             code="SIMULATED_PROVIDER_FAILURE",
                             message=f"Simulated outage for agent '{aid}'.",
                             retryable=True,
+                            phase=DebatePhase.PROPOSAL,
                         ),
                     )
                 if aid in self.proven_infeasible_agents:
                     cand = make_path_result(
                         candidate_id=f"cand_{aid}_infeasible_{request.session_id[-6:]}",
                         agent_id=aid,
-                        objective=request.agent.objective,
+                        objective=request.agent_config.objective,
                         environment_revision=rev,
-                        outcome=PathOutcome.INFEASIBLE,
+                        status=PathSearchStatus.INFEASIBLE,
                         valid=False,
-                        reaches_goal=False,
-                        hard_constraints_satisfied=False,
-                        planner_proof_infeasible=True,
                     )
-                    return AgentPhaseResult(
-                        operation_id=request.operation_id,
-                        agent_id=aid,
-                        phase=DebatePhase.PROPOSAL,
-                        round=0,
-                        outcome=PhaseOutcome.SUCCESS,
-                        proposal=AgentProposal(
-                            proposal_id=f"prop_{aid}",
+                    self._nav_backing.register((request.session_id, aid), cand)
+                    generated = await self._navigation.generate(
+                        GeneratePathRequest(
+                            session_id=request.session_id,
                             agent_id=aid,
-                            candidate_id=cand.candidate_id,
-                            objective=request.agent.objective,
-                            strategy_summary=(
-                                "Planner proved route infeasibility under constraints."
-                            ),
-                            justification="Authoritative planner proved no feasible route exists.",
-                            evidence_ids=[cand.verification.evidence_id],
-                            infeasible_proven=True,
                             environment_revision=rev,
-                        ),
-                        new_candidates=[cand],
-                        new_evidence=[cand.verification],
+                            objective=request.agent_config.objective,
+                            algorithm=request.agent_config.default_planner,
+                        )
+                    )
+                    ev_id = generated.verification.evidence_id if generated.verification else ""
+                    prop = AgentProposal(
+                        proposal_id=f"prop_{aid}",
+                        session_id=request.session_id,
+                        agent_id=aid,
+                        agent_name=request.agent_config.name,
+                        objective=request.agent_config.objective,
+                        candidate_id=generated.candidate_id,
+                        environment_revision=request.environment_revision,
+                        algorithm=generated.algorithm,
+                        strategy_summary="Planner proved route infeasibility under constraints.",
+                        justification="Authoritative planner proved no feasible route exists.",
+                        evidence_ids=[ev_id] if ev_id else [],
+                    )
+                    return self._build_result(
+                        request,
+                        status=ExecutionStatus.SUCCESS,
                         usage=self._usage(tools=1, model=1),
+                        proposal=prop,
+                        candidate_ids=[generated.candidate_id],
+                        evidence_ids=[ev_id] if ev_id else [],
+                        explanation=prop.strategy_summary,
                     )
                 if aid in self.search_limit_agents:
                     cand = make_path_result(
                         candidate_id=f"cand_{aid}_limit_{request.session_id[-6:]}",
                         agent_id=aid,
-                        objective=request.agent.objective,
+                        objective=request.agent_config.objective,
                         environment_revision=rev,
-                        outcome=PathOutcome.SEARCH_LIMIT,
+                        status=PathSearchStatus.SEARCH_LIMIT,
                         valid=False,
-                        reaches_goal=False,
-                        hard_constraints_satisfied=False,
-                        planner_proof_infeasible=False,
                     )
-                    return AgentPhaseResult(
-                        operation_id=request.operation_id,
-                        agent_id=aid,
-                        phase=DebatePhase.PROPOSAL,
-                        round=0,
-                        outcome=PhaseOutcome.SUCCESS,
-                        proposal=AgentProposal(
-                            proposal_id=f"prop_{aid}",
+                    self._nav_backing.register((request.session_id, aid), cand)
+                    generated = await self._navigation.generate(
+                        GeneratePathRequest(
+                            session_id=request.session_id,
                             agent_id=aid,
-                            candidate_id=cand.candidate_id,
-                            objective=request.agent.objective,
-                            strategy_summary="Planner reached node expansion limit.",
-                            justification="Search expansion limit hit before goal.",
-                            evidence_ids=[cand.verification.evidence_id],
                             environment_revision=rev,
-                        ),
-                        new_candidates=[cand],
-                        new_evidence=[cand.verification],
+                            objective=request.agent_config.objective,
+                            algorithm=request.agent_config.default_planner,
+                        )
+                    )
+                    ev_id = generated.verification.evidence_id if generated.verification else ""
+                    prop = AgentProposal(
+                        proposal_id=f"prop_{aid}",
+                        session_id=request.session_id,
+                        agent_id=aid,
+                        agent_name=request.agent_config.name,
+                        objective=request.agent_config.objective,
+                        candidate_id=generated.candidate_id,
+                        environment_revision=request.environment_revision,
+                        algorithm=generated.algorithm,
+                        strategy_summary="Planner reached node expansion limit.",
+                        justification="Search expansion limit hit before goal.",
+                        evidence_ids=[ev_id] if ev_id else [],
+                    )
+                    return self._build_result(
+                        request,
+                        status=ExecutionStatus.SUCCESS,
                         usage=self._usage(tools=1, model=1),
+                        proposal=prop,
+                        candidate_ids=[generated.candidate_id],
+                        evidence_ids=[ev_id] if ev_id else [],
+                        explanation=prop.strategy_summary,
                     )
 
                 cand = default_candidate_for_agent(
@@ -291,7 +428,7 @@ class FakeAgentRuntime:
                     cand = make_path_result(
                         candidate_id=f"cand_{aid}_identical_{request.session_id[-6:]}",
                         agent_id=aid,
-                        objective=request.agent.objective,
+                        objective=request.agent_config.objective,
                         environment_revision=rev,
                         path=[(5, c) for c in range(2, 18)],
                         distance_m=15.0,
@@ -301,7 +438,8 @@ class FakeAgentRuntime:
                         min_clearance_m=1.0,
                         compute_ms=1.5,
                     )
-                elif rev != request.environment.revision:
+                elif rev != request.environment_revision:
+                    assert cand.verification is not None
                     cand = cand.model_copy(
                         update={
                             "environment_revision": rev,
@@ -311,59 +449,75 @@ class FakeAgentRuntime:
                         }
                     )
 
-                return AgentPhaseResult(
-                    operation_id=request.operation_id,
-                    agent_id=aid,
-                    phase=DebatePhase.PROPOSAL,
-                    round=0,
-                    outcome=PhaseOutcome.SUCCESS,
-                    proposal=AgentProposal(
-                        proposal_id=f"prop_{aid}_{request.session_id[-6:]}",
+                self._nav_backing.register((request.session_id, aid), cand)
+                generated = await self._navigation.generate(
+                    GeneratePathRequest(
+                        session_id=request.session_id,
                         agent_id=aid,
-                        candidate_id=cand.candidate_id,
-                        objective=request.agent.objective,
-                        strategy_summary=(
-                            f"Proposed {request.agent.default_planner.value} route optimizing "
-                            f"{request.agent.objective.value}."
-                        ),
-                        justification=(f"Verified metrics from {cand.verification.evidence_id}."),
-                        evidence_ids=[cand.verification.evidence_id],
                         environment_revision=rev,
+                        objective=request.agent_config.objective,
+                        algorithm=request.agent_config.default_planner,
+                    )
+                )
+                assert generated.verification is not None
+                ev_id = generated.verification.evidence_id
+                prop = AgentProposal(
+                    proposal_id=f"prop_{aid}_{request.session_id[-6:]}",
+                    session_id=request.session_id,
+                    agent_id=aid,
+                    agent_name=request.agent_config.name,
+                    objective=request.agent_config.objective,
+                    candidate_id=generated.candidate_id,
+                    revision=generated.revision,
+                    environment_revision=request.environment_revision,
+                    algorithm=generated.algorithm,
+                    strategy_summary=(
+                        f"Proposed {request.agent_config.default_planner.value} route optimizing "
+                        f"{request.agent_config.objective.value}."
                     ),
-                    new_candidates=[cand],
-                    new_evidence=[cand.verification],
-                    tool_records=[
-                        ToolExecutionRecord(
-                            tool_call_id=new_id("tool"),
-                            tool_name="generate_path",
-                            phase=DebatePhase.PROPOSAL,
-                            agent_id=aid,
-                            status="success",
-                            evidence_id=cand.verification.evidence_id,
-                            candidate_id=cand.candidate_id,
-                            duration_ms=2.0,
-                        )
-                    ],
+                    justification=f"Verified metrics from {ev_id}.",
+                    evidence_ids=[ev_id],
+                )
+                tc = ToolCallRecord(
+                    tool_call_id=new_id("tool"),
+                    tool_name="generate_path",
+                    phase=DebatePhase.PROPOSAL,
+                    status="ok",
+                    candidate_id=generated.candidate_id,
+                    evidence_id=ev_id,
+                    duration_ms=2.0,
+                )
+                return self._build_result(
+                    request,
+                    status=ExecutionStatus.SUCCESS,
                     usage=self._usage(tools=1, model=1),
+                    proposal=prop,
+                    candidate_ids=[generated.candidate_id],
+                    evidence_ids=[ev_id],
+                    tool_calls=[tc],
+                    explanation=prop.strategy_summary,
                 )
 
-            # Locate this agent's latest candidate
-            own_cands = [c for c in request.visible_candidates.values() if c.agent_id == aid]
-            own_cands.sort(key=lambda c: c.revision)
+            own_cands = sorted(
+                request.own_candidates, key=lambda c: (c.revision, c.candidate_id)
+            )
             own_cand = own_cands[-1] if own_cands else None
-            other_cands = [
-                c for c in request.visible_candidates.values() if c.agent_id != aid
+            other_cands = [c for c in request.public_candidates if c.agent_id != aid]
+            other_scored_cands = [
+                c
+                for c in other_cands
+                if c.verification is not None and c.verification.metrics is not None
             ]
-            other_scored_cands = [c for c in other_cands if c.verification.metrics is not None]
 
             if request.phase == DebatePhase.ARGUMENT:
-                if own_cand is None or own_cand.verification.metrics is None:
-                    return AgentPhaseResult(
-                        operation_id=request.operation_id,
-                        agent_id=aid,
-                        phase=DebatePhase.ARGUMENT,
-                        round=request.round,
-                        outcome=PhaseOutcome.SUCCESS,
+                if (
+                    own_cand is None
+                    or own_cand.verification is None
+                    or own_cand.verification.metrics is None
+                ):
+                    return self._build_result(
+                        request,
+                        status=ExecutionStatus.SUCCESS,
                         usage=self._usage(tools=0, model=1),
                     )
                 claimed_dist = (
@@ -371,41 +525,39 @@ class FakeAgentRuntime:
                     if self.inject_invalid_claim_for_agent == aid
                     else own_cand.verification.metrics.distance_m
                 )
-                msg = Argument(
-                    message_id=f"msg_arg_r{request.round}_{aid}",
-                    round=request.round,
+                arg = Argument(
+                    message_id=f"msg_arg_r{request.round_number}_{aid}",
+                    session_id=request.session_id,
+                    round_number=request.round_number,
                     phase=DebatePhase.ARGUMENT,
                     speaker_id=aid,
-                    type=ArgumentType.ARGUMENT,
+                    speaker_name=request.agent_config.name,
+                    argument_type=ArgumentType.ARGUMENT,
                     target_candidate_id=own_cand.candidate_id,
                     summary=(
-                        f"{request.agent.name} advocates '{own_cand.candidate_id}' "
+                        f"{request.agent_config.name} advocates '{own_cand.candidate_id}' "
                         f"with verified distance {own_cand.verification.metrics.distance_m}m "
                         f"and clearance {own_cand.verification.metrics.min_clearance_m}m."
                     ),
                     claims=[
                         Claim(
-                            claim_id=f"clm_arg_r{request.round}_{aid}",
-                            candidate_id=own_cand.candidate_id,
-                            evidence_id=own_cand.verification.evidence_id,
-                            metric_key="distance_m",
-                            value=claimed_dist,
+                            claim_id=f"clm_arg_r{request.round_number}_{aid}",
+                            target_candidate_id=own_cand.candidate_id,
+                            environment_revision=request.environment_revision,
+                            metric_name="distance_m",
+                            claimed_value=claimed_dist,
                             unit="m",
-                            relation=ClaimRelation.EQUALS,
-                            explanation="Verified distance from navigation evidence.",
+                            statement="Verified distance from navigation evidence.",
+                            evidence_id=own_cand.verification.evidence_id,
                         )
                     ],
                     evidence_ids=[own_cand.verification.evidence_id],
-                    environment_revision=request.environment.revision,
                 )
-                return AgentPhaseResult(
-                    operation_id=request.operation_id,
-                    agent_id=aid,
-                    phase=DebatePhase.ARGUMENT,
-                    round=request.round,
-                    outcome=PhaseOutcome.SUCCESS,
-                    messages=[msg],
+                return self._build_result(
+                    request,
+                    status=ExecutionStatus.SUCCESS,
                     usage=self._usage(tools=1, model=1),
+                    argument=arg,
                 )
 
             if request.phase == DebatePhase.CHALLENGE:
@@ -413,20 +565,17 @@ class FakeAgentRuntime:
                     self.no_challenges_mode
                     or not other_scored_cands
                     or own_cand is None
+                    or own_cand.verification is None
                     or own_cand.verification.metrics is None
                 ):
-                    return AgentPhaseResult(
-                        operation_id=request.operation_id,
-                        agent_id=aid,
-                        phase=DebatePhase.CHALLENGE,
-                        round=request.round,
-                        outcome=PhaseOutcome.SUCCESS,
+                    return self._build_result(
+                        request,
+                        status=ExecutionStatus.SUCCESS,
                         usage=self._usage(tools=1, model=1),
                     )
 
-                challenges: list[ChallengeRecord] = []
-                # In round 1, agent_safety/agent_shortest challenge agent_fastest
-                if request.round == 1 or self.emit_duplicate_challenges:
+                ch_arg: Argument | None = None
+                if request.round_number == 1 or self.emit_duplicate_challenges:
                     target_cand = next(
                         (
                             c
@@ -437,6 +586,7 @@ class FakeAgentRuntime:
                     )
                     if (
                         target_cand.agent_id != aid
+                        and target_cand.verification is not None
                         and target_cand.verification.metrics is not None
                         and (
                             aid in ("agent_safety", "agent_shortest")
@@ -444,81 +594,75 @@ class FakeAgentRuntime:
                         )
                     ):
                         action = (
-                            RequestedAction.REFINE
+                            RequestedAction.REQUEST_REFINEMENT
                             if target_cand.agent_id == self.enable_refinement_for_agent
-                            and request.round == 1
-                            else RequestedAction.DEFEND
+                            and request.round_number == 1
+                            else RequestedAction.REQUEST_REBUTTAL
                         )
-                        ch = ChallengeRecord(
-                            challenge_id=f"ch_r{request.round}_{aid}_to_{target_cand.agent_id}",
-                            round=request.round,
-                            challenger_agent_id=aid,
+                        ch_arg = Argument(
+                            message_id=f"ch_r{request.round_number}_{aid}_to_{target_cand.agent_id}",
+                            session_id=request.session_id,
+                            round_number=request.round_number,
+                            phase=DebatePhase.CHALLENGE,
+                            speaker_id=aid,
+                            speaker_name=request.agent_config.name,
+                            argument_type=ArgumentType.CHALLENGE,
                             target_agent_id=target_cand.agent_id,
                             target_candidate_id=target_cand.candidate_id,
-                            evidence_ids=[
-                                own_cand.verification.evidence_id,
-                                target_cand.verification.evidence_id,
-                            ],
-                            claims=[
-                                Claim(
-                                    claim_id=f"clm_ch_r{request.round}_{aid}",
-                                    candidate_id=target_cand.candidate_id,
-                                    evidence_id=target_cand.verification.evidence_id,
-                                    metric_key="min_clearance_m",
-                                    value=target_cand.verification.metrics.min_clearance_m,
-                                    unit="m",
-                                    relation=ClaimRelation.EQUALS,
-                                    explanation=(
-                                        "Comparing target clearance against competing routes."
-                                    ),
-                                )
-                            ],
-                            explanation=(
+                            summary=(
                                 f"Route '{target_cand.candidate_id}' has clearance "
                                 f"{target_cand.verification.metrics.min_clearance_m}m; "
                                 "can you improve clearance or justify the trade-off?"
                             ),
+                            claims=[
+                                Claim(
+                                    claim_id=f"clm_ch_r{request.round_number}_{aid}",
+                                    target_candidate_id=target_cand.candidate_id,
+                                    environment_revision=request.environment_revision,
+                                    metric_name="min_clearance_m",
+                                    claimed_value=target_cand.verification.metrics.min_clearance_m,
+                                    unit="m",
+                                    statement="Comparing target clearance against peers.",
+                                    evidence_id=target_cand.verification.evidence_id,
+                                )
+                            ],
+                            evidence_ids=[
+                                own_cand.verification.evidence_id,
+                                target_cand.verification.evidence_id,
+                            ],
                             requested_action=action,
-                            environment_revision=request.environment.revision,
                         )
-                        challenges.append(ch)
 
-                return AgentPhaseResult(
-                    operation_id=request.operation_id,
-                    agent_id=aid,
-                    phase=DebatePhase.CHALLENGE,
-                    round=request.round,
-                    outcome=PhaseOutcome.SUCCESS,
-                    challenges=challenges,
+                return self._build_result(
+                    request,
+                    status=ExecutionStatus.SUCCESS,
                     usage=self._usage(tools=1, model=1),
+                    argument=ch_arg,
                 )
 
             if request.phase == DebatePhase.REBUTTAL:
                 if self.non_substantive_rebuttal:
-                    # Returns generic fluff with NO response_to and NO evidence
-                    return AgentPhaseResult(
-                        operation_id=request.operation_id,
-                        agent_id=aid,
+                    fluff = Argument(
+                        message_id=f"msg_fluff_r{request.round_number}_{aid}",
+                        session_id=request.session_id,
+                        round_number=request.round_number,
                         phase=DebatePhase.REBUTTAL,
-                        round=request.round,
-                        outcome=PhaseOutcome.SUCCESS,
-                        messages=[
-                            Argument(
-                                message_id=f"msg_fluff_r{request.round}_{aid}",
-                                round=request.round,
-                                phase=DebatePhase.REBUTTAL,
-                                speaker_id=aid,
-                                type=ArgumentType.REBUTTAL,
-                                summary="I still think my plan is great.",
-                                evidence_ids=[],
-                                environment_revision=request.environment.revision,
-                            )
-                        ],
+                        speaker_id=aid,
+                        speaker_name=request.agent_config.name,
+                        argument_type=ArgumentType.REBUTTAL,
+                        summary="I still think my plan is great.",
+                        evidence_ids=[],
+                    )
+                    return self._build_result(
+                        request,
+                        status=ExecutionStatus.SUCCESS,
                         usage=self._usage(tools=0, model=1),
+                        argument=fluff,
                     )
 
-                if request.comparative_critique_mode and other_cands:
+                if not request.incoming_challenges and other_cands:
                     peer = other_cands[0]
+                    assert peer.verification is not None
                     if peer.verification.metrics is not None:
                         cmp_summary = (
                             f"Comparative review confirms '{peer.candidate_id}' achieves verified "
@@ -528,54 +672,67 @@ class FakeAgentRuntime:
                     else:
                         cmp_summary = (
                             f"Comparative review confirms '{peer.candidate_id}' has "
-                            f"outcome={peer.outcome.value}, valid={peer.verification.valid}."
+                            f"status={peer.status.value}, valid={peer.verification.valid}."
                         )
-                    msg = Argument(
-                        message_id=f"msg_cmp_r{request.round}_{aid}",
-                        round=request.round,
+                    cmp_arg = Argument(
+                        message_id=f"msg_cmp_r{request.round_number}_{aid}",
+                        session_id=request.session_id,
+                        round_number=request.round_number,
                         phase=DebatePhase.REBUTTAL,
                         speaker_id=aid,
-                        type=ArgumentType.AGREEMENT,
+                        speaker_name=request.agent_config.name,
+                        argument_type=ArgumentType.CONCESSION,
                         target_agent_id=peer.agent_id,
                         target_candidate_id=peer.candidate_id,
                         summary=cmp_summary,
                         evidence_ids=[peer.verification.evidence_id],
-                        environment_revision=request.environment.revision,
                     )
-                    return AgentPhaseResult(
-                        operation_id=request.operation_id,
-                        agent_id=aid,
-                        phase=DebatePhase.REBUTTAL,
-                        round=request.round,
-                        outcome=PhaseOutcome.SUCCESS,
-                        messages=[msg],
+                    return self._build_result(
+                        request,
+                        status=ExecutionStatus.SUCCESS,
                         usage=self._usage(tools=1, model=1),
+                        argument=cmp_arg,
                     )
 
-                rebuttal_msgs: list[Argument] = []
-                ref_reqs: list[RefinementRequest] = []
-                round_reqs: list[RoundRequest] = []
-
-                for ch in request.incoming_challenges:
-                    if own_cand is None or own_cand.verification.metrics is None:
-                        continue
+                if request.incoming_challenges and own_cand and own_cand.verification:
+                    ch = request.incoming_challenges[0]
                     wants_refine = (
                         aid == self.enable_refinement_for_agent
-                        and request.round == 1
-                        and ch.requested_action == RequestedAction.REFINE
+                        and request.round_number == 1
+                        and ch.requested_action == RequestedAction.REQUEST_REFINEMENT
                     )
-                    action = RequestedAction.REFINE if wants_refine else RequestedAction.DEFEND
+                    action = (
+                        RequestedAction.REQUEST_REFINEMENT
+                        if wants_refine
+                        else RequestedAction.NONE
+                    )
                     arg_type = ArgumentType.CONCESSION if wants_refine else ArgumentType.REBUTTAL
-                    ch_hash = stable_digest(ch.challenge_id, length=8)
-                    msg = Argument(
-                        message_id=f"msg_reb_r{request.round}_{aid}_{ch_hash}",
-                        round=request.round,
+                    ch_hash = stable_digest(ch.message_id, length=8)
+                    claims_list: list[Claim] = []
+                    if own_cand.verification.metrics is not None:
+                        claims_list.append(
+                            Claim(
+                                claim_id=f"clm_reb_r{request.round_number}_{aid}_{ch_hash}",
+                                target_candidate_id=own_cand.candidate_id,
+                                environment_revision=request.environment_revision,
+                                metric_name="min_clearance_m",
+                                claimed_value=own_cand.verification.metrics.min_clearance_m,
+                                unit="m",
+                                statement="Verified clearance metric from authoritative evidence.",
+                                evidence_id=own_cand.verification.evidence_id,
+                            )
+                        )
+                    reb_arg = Argument(
+                        message_id=f"msg_reb_r{request.round_number}_{aid}_{ch_hash}",
+                        session_id=request.session_id,
+                        round_number=request.round_number,
                         phase=DebatePhase.REBUTTAL,
                         speaker_id=aid,
-                        type=arg_type,
-                        target_agent_id=ch.challenger_agent_id,
+                        speaker_name=request.agent_config.name,
+                        argument_type=arg_type,
+                        target_agent_id=ch.speaker_id,
                         target_candidate_id=own_cand.candidate_id,
-                        response_to=ch.challenge_id,
+                        response_to_message_id=ch.message_id,
                         summary=(
                             f"Conceding clearance weakness on '{own_cand.candidate_id}'; "
                             "requesting refined search."
@@ -585,104 +742,73 @@ class FakeAgentRuntime:
                                 f"{own_cand.verification.evidence_id}."
                             )
                         ),
-                        claims=[
-                            Claim(
-                                claim_id=f"clm_reb_r{request.round}_{aid}_{ch_hash}",
-                                candidate_id=own_cand.candidate_id,
-                                evidence_id=own_cand.verification.evidence_id,
-                                metric_key="min_clearance_m",
-                                value=own_cand.verification.metrics.min_clearance_m,
-                                unit="m",
-                                relation=ClaimRelation.EQUALS,
-                                explanation=(
-                                    "Verified clearance metric from authoritative evidence."
-                                ),
-                            )
-                        ],
+                        claims=claims_list,
                         evidence_ids=[own_cand.verification.evidence_id],
                         requested_action=action,
-                        environment_revision=request.environment.revision,
                     )
-                    rebuttal_msgs.append(msg)
-
-                    if wants_refine:
-                        ref_reqs.append(
-                            RefinementRequest(
-                                request_id=f"ref_r{request.round}_{aid}_{ch_hash}",
-                                agent_id=aid,
-                                round=request.round,
-                                parent_candidate_id=own_cand.candidate_id,
-                                challenge_ids=[ch.challenge_id],
-                                reason="Address clearance challenge via multi-objective search.",
-                            )
+                    round_req = (
+                        RoundRequest(
+                            request_id=f"rreq_r{request.round_number}_{aid}_{ch_hash}",
+                            agent_id=aid,
+                            round_number=request.round_number,
+                            target_candidate_id=own_cand.candidate_id,
+                            evidence_ids=[own_cand.verification.evidence_id],
+                            reason="Requesting extra round to re-evaluate trade-offs.",
                         )
-                    if self.always_request_round:
-                        round_reqs.append(
-                            RoundRequest(
-                                request_id=f"rreq_r{request.round}_{aid}_{ch_hash}",
-                                agent_id=aid,
-                                round=request.round,
-                                issue_id=ch.challenge_id,
-                                evidence_ids=[own_cand.verification.evidence_id],
-                                reason="Requesting extra round to re-evaluate trade-offs.",
-                            )
-                        )
-
-                return AgentPhaseResult(
-                    operation_id=request.operation_id,
-                    agent_id=aid,
-                    phase=DebatePhase.REBUTTAL,
-                    round=request.round,
-                    outcome=PhaseOutcome.SUCCESS,
-                    messages=rebuttal_msgs,
-                    refinement_requests=ref_reqs,
-                    round_requests=round_reqs,
-                    request_concession=any(
-                        m.type == ArgumentType.CONCESSION for m in rebuttal_msgs
-                    ),
-                    usage=self._usage(tools=1, model=1),
-                )
+                        if self.always_request_round
+                        else None
+                    )
+                    return self._build_result(
+                        request,
+                        status=ExecutionStatus.SUCCESS,
+                        usage=self._usage(tools=1, model=1),
+                        argument=reb_arg,
+                        round_request=round_req,
+                    )
 
             if request.phase == DebatePhase.REFINEMENT:
-                parent_id = (
-                    request.target_refinement.parent_candidate_id
-                    if request.target_refinement
-                    else (own_cand.candidate_id if own_cand else None)
-                )
+                parent_id = own_cand.candidate_id if own_cand else None
                 revised_cand = default_candidate_for_agent(
                     request,
                     revised=True,
                     parent_candidate_id=parent_id,
                 )
-                return AgentPhaseResult(
-                    operation_id=request.operation_id,
-                    agent_id=aid,
+                self._nav_backing.register((request.session_id, aid), revised_cand)
+                generated = await self._navigation.generate(
+                    GeneratePathRequest(
+                        session_id=request.session_id,
+                        agent_id=aid,
+                        environment_revision=request.environment_revision,
+                        objective=request.agent_config.objective,
+                        algorithm=request.agent_config.default_planner,
+                        parent_candidate_id=parent_id,
+                        revision=2,
+                    )
+                )
+                assert generated.verification is not None
+                ev_id = generated.verification.evidence_id
+                tc = ToolCallRecord(
+                    tool_call_id=new_id("tool"),
+                    tool_name="generate_path",
                     phase=DebatePhase.REFINEMENT,
-                    round=request.round,
-                    outcome=PhaseOutcome.SUCCESS,
-                    new_candidates=[revised_cand],
-                    new_evidence=[revised_cand.verification],
-                    tool_records=[
-                        ToolExecutionRecord(
-                            tool_call_id=new_id("tool"),
-                            tool_name="generate_path",
-                            phase=DebatePhase.REFINEMENT,
-                            agent_id=aid,
-                            status="success",
-                            evidence_id=revised_cand.verification.evidence_id,
-                            candidate_id=revised_cand.candidate_id,
-                            duration_ms=2.2,
-                        )
-                    ],
+                    status="ok",
+                    candidate_id=generated.candidate_id,
+                    evidence_id=ev_id,
+                    duration_ms=2.2,
+                )
+                return self._build_result(
+                    request,
+                    status=ExecutionStatus.SUCCESS,
                     usage=self._usage(tools=1, model=1),
+                    refined_candidate=generated,
+                    candidate_ids=[generated.candidate_id],
+                    evidence_ids=[ev_id],
+                    tool_calls=[tc],
                 )
 
-            return AgentPhaseResult(
-                operation_id=request.operation_id,
-                agent_id=aid,
-                phase=request.phase,
-                round=request.round,
-                outcome=PhaseOutcome.SUCCESS,
+            return self._build_result(
+                request,
+                status=ExecutionStatus.SUCCESS,
                 usage=self._usage(tools=0, model=1),
             )
         finally:
@@ -710,9 +836,6 @@ class FakeJudgeModel:
         self.calls_made += 1
         del system_prompt, timeout_s
 
-        # Parse eligibleRankedCandidates JSON block out of the user prompt deterministically
-        import json
-
         marker = "JudgeRawDecision:\n\n"
         raw_part = user_prompt.split(marker, 1)[1]
         if "\n\nREPAIR REQUIRED:" in raw_part:
@@ -722,12 +845,11 @@ class FakeJudgeModel:
         excluded = packet["excludedCandidates"]
 
         active_mode = self.repair_mode if self.calls_made > 1 else self.mode
-        usage = ResourceUsage(
+        usage = UsageMetrics(
             model_calls=1,
             input_tokens=None if self.tokens_unavailable else 200,
             output_tokens=None if self.tokens_unavailable else 80,
             total_tokens=None if self.tokens_unavailable else 280,
-            tokens_available=not self.tokens_unavailable,
             latency_ms=3.5,
             actual_provider=model_profile.provider,
             actual_model_id=model_profile.model_id,
@@ -736,7 +858,8 @@ class FakeJudgeModel:
         if active_mode == "provider_error":
             return JudgeModelCallResult(
                 decision=None,
-                usage=ResourceUsage(model_calls=1, failed_model_calls=1),
+                usage=UsageMetrics(model_calls=1),
+                failed_model_calls=1,
                 error="Simulated judge provider outage.",
             )
 

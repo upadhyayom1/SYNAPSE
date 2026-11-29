@@ -9,10 +9,10 @@ from langchain_core.messages import AIMessage
 
 from app.evaluation import evaluate_candidates
 from app.judge import JudgeEvaluator, LangChainJudgeModel, validate_judge_decision
-from app.schemas.common import utc_now
+from app.schemas.common import ObjectiveType, utc_now
 from app.schemas.evidence import EvidenceRecord
 from app.schemas.judge import JudgeDecisionOutcome, JudgeRawDecision
-from app.schemas.navigation import ObjectiveType, Violation
+from app.schemas.navigation import ViolationRecord
 from tests.fixtures.fake_runtime import FakeJudgeModel
 from tests.fixtures.scenarios import make_debate_config, make_path_result
 
@@ -55,8 +55,7 @@ def _setup_eval():
         objective=ObjectiveType.SHORTEST_PATH,
         distance_m=10.0,
         valid=False,
-        hard_constraints_satisfied=False,
-        violations=[Violation(code="COLLISION", message="Hit obstacle", severity="hard")],
+        violations=[ViolationRecord(code="COLLISION", message="Hit obstacle", severity="error")],
     )
     cands = {"c1": c1, "c2": c2, "c3": c3, "c_invalid": c_bad}
     evs = {
@@ -70,8 +69,15 @@ def _setup_eval():
             created_at=utc_now(),
         )
         for c in cands.values()
+        if c.verification is not None
     }
-    summary = evaluate_candidates(cands, evs, cfg.judge, expected_revision=1)
+    summary = evaluate_candidates(
+        cands,
+        evs,
+        cfg.judge,
+        expected_revision=1,
+        environment_summary=cfg.environment_summary,
+    )
     return cfg, cands, evs, summary
 
 
@@ -79,7 +85,6 @@ async def test_judge_rejects_invalid_candidate_and_repairs_or_falls_back() -> No
     """An invalid candidate can NEVER win, even if the AI judge selects it."""
     cfg, cands, evs, summary = _setup_eval()
 
-    # Repair succeeds after initial invalid selection
     model_repair_ok = FakeJudgeModel(mode="pick_invalid_excluded", repair_mode="select_top")
     verdict = await JudgeEvaluator(model_repair_ok).decide(
         config=cfg,
@@ -97,7 +102,6 @@ async def test_judge_rejects_invalid_candidate_and_repairs_or_falls_back() -> No
     assert verdict.selected_candidate_id == summary.ranked_candidates[0].candidate_id
     assert verdict.selected_candidate_id != "c_invalid"
 
-    # Repair ALSO fails -> deterministic fallback explicitly marked degraded
     model_repair_fail = FakeJudgeModel(
         mode="pick_invalid_excluded",
         repair_mode="pick_invalid_excluded",
@@ -124,7 +128,6 @@ async def test_judge_validation_guards_evidence_tolerance_and_overrides() -> Non
     """Validate missing evidence, out-of-tolerance picks, and allowed within-tolerance overrides."""
     cfg, cands, evs, summary = _setup_eval()
 
-    # Missing evidence fails
     errs_ev = validate_judge_decision(
         JudgeRawDecision(
             selected_candidate_id=summary.ranked_candidates[0].candidate_id,
@@ -142,15 +145,16 @@ async def test_judge_validation_guards_evidence_tolerance_and_overrides() -> Non
     )
     assert any("does not exist" in e for e in errs_ev)
 
-    # Out-of-tolerance fails
     lowest = summary.ranked_candidates[-1]
+    lowest_ver = cands[lowest.candidate_id].verification
+    assert lowest_ver is not None
     errs_tol = validate_judge_decision(
         JudgeRawDecision(
             selected_candidate_id=lowest.candidate_id,
             rationale="Pick worst.",
             constraint_satisfaction_summary="Valid.",
             key_trade_offs=["Tradeoff"],
-            cited_evidence_ids=[cands[lowest.candidate_id].verification.evidence_id],
+            cited_evidence_ids=[lowest_ver.evidence_id],
             debate_influence_summary="None.",
             override_justification="Preferring worst.",
         ),
@@ -162,7 +166,6 @@ async def test_judge_validation_guards_evidence_tolerance_and_overrides() -> Non
     )
     assert any("exceeding tolerance" in e for e in errs_tol)
 
-    # Within tolerance requires override_justification
     second = summary.ranked_candidates[1]
     assert (
         summary.ranked_candidates[0].total_score - second.total_score
@@ -187,7 +190,9 @@ async def test_langchain_judge_model_adapter_with_fake_chat_model() -> None:
     """Verify LangChainJudgeModel wraps BaseChatModel and extracts usage metadata."""
     cfg, cands, evs, summary = _setup_eval()
     top = summary.ranked_candidates[0]
-    ev_id = cands[top.candidate_id].verification.evidence_id
+    top_ver = cands[top.candidate_id].verification
+    assert top_ver is not None
+    ev_id = top_ver.evidence_id
 
     payload = json.dumps(
         {

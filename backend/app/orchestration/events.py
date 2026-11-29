@@ -7,10 +7,10 @@ import logging
 from typing import Any
 
 from app.orchestration.ports import EventSink
-from app.schemas.agent import AgentErrorInfo, DebatePhase, PhaseOutcome
-from app.schemas.common import new_id, stable_digest, utc_now
-from app.schemas.debate import AgentFailureRecord
+from app.schemas.agent import SafeAgentError
+from app.schemas.common import DebatePhase, ExecutionStatus, new_id, stable_digest, utc_now
 from app.schemas.events import DebateEvent
+from app.schemas.orchestration import AgentFailureRecord, OrchestrationPhase
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +64,7 @@ class EventEmitter:
         *,
         event_type: str,
         round_num: int,
-        phase: DebatePhase | str,
+        phase: DebatePhase | OrchestrationPhase | str,
         logical_key: str,
         payload: dict[str, Any],
         agent_id: str | None = None,
@@ -75,7 +75,7 @@ class EventEmitter:
         Returns True if published (or deduplicated), False on failure.
         Failures are recorded explicitly without losing canonical graph state.
         """
-        phase_str = phase.value if isinstance(phase, DebatePhase) else str(phase)
+        phase_str = phase.value if hasattr(phase, "value") else str(phase)
         event_id = self.build_event_id(
             event_type=event_type,
             round_num=round_num,
@@ -112,7 +112,7 @@ class EventEmitter:
                     if attempt_idx < self._max_retries:
                         await asyncio.sleep(0.01 * (attempt_idx + 1))
 
-            safe_error = AgentErrorInfo(
+            safe_error = SafeAgentError(
                 code="EVENT_PUBLISH_FAILED",
                 message=f"Failed to publish event '{event_type}' ({type(last_exc).__name__}).",
                 retryable=True,
@@ -132,13 +132,13 @@ class EventEmitter:
                     failure_id=new_id("fail"),
                     operation_id=event_id,
                     agent_id=agent_id or "orchestrator",
-                    phase=DebatePhase(phase_str)
-                    if phase_str in DebatePhase._value2member_map_
-                    else DebatePhase.FINALIZE,
-                    round=round_num,
+                    phase=OrchestrationPhase(phase_str)
+                    if phase_str in OrchestrationPhase._value2member_map_
+                    else OrchestrationPhase.FINALIZE,
+                    round_number=round_num,
                     code=safe_error.code,
                     message=safe_error.message,
-                    outcome=PhaseOutcome.PROVIDER_ERROR,
+                    outcome=ExecutionStatus.PROVIDER_ERROR,
                 )
             )
             return False

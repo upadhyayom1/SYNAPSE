@@ -9,8 +9,8 @@ from app.schemas.benchmark import (
     BenchmarkMode,
     BenchmarkScenario,
 )
-from app.schemas.debate import ExecutionStatus
 from app.schemas.judge import MissionPreset
+from app.schemas.orchestration import DebateStatus
 from tests.fixtures.fake_runtime import FakeAgentRuntime, FakeJudgeModel
 from tests.fixtures.scenarios import make_debate_config
 
@@ -23,9 +23,8 @@ async def test_three_arm_benchmark_fairness_and_aggregation() -> None:
     scenario = BenchmarkScenario(
         scenario_id="scen_corridor",
         name="Emergency Corridor",
-        environment=base.environment,
-        robot=base.robot,
-        mission=base.mission,
+        environment_summary=base.environment_summary,
+        mission_constraints=base.mission_constraints,
         agents=base.agents,
         judge=base.judge,
         budgets=base.budgets,
@@ -47,7 +46,7 @@ async def test_three_arm_benchmark_fairness_and_aggregation() -> None:
     )
 
     assert res.is_synthetic_fixture is True
-    assert len(res.runs) == 6  # 1 scenario * 2 seeds * 3 modes
+    assert len(res.runs) == 6
 
     agg_a = res.aggregates_by_mode[BenchmarkMode.MODE_A_SINGLE_AGENT]
     agg_b = res.aggregates_by_mode[BenchmarkMode.MODE_B_MULTI_AGENT_NO_DEBATE]
@@ -68,7 +67,6 @@ async def test_three_arm_benchmark_fairness_and_aggregation() -> None:
     mode_b_runs = [r for r in res.runs if r.mode == BenchmarkMode.MODE_B_MULTI_AGENT_NO_DEBATE]
     assert all(r.debate_rounds_executed == 0 for r in mode_b_runs)
 
-    # Paired comparisons present and accurate
     b_vs_c = next(
         p
         for p in res.paired_comparisons
@@ -86,9 +84,8 @@ async def test_benchmark_includes_failed_runs_and_null_results_honestly() -> Non
     scen_ok = BenchmarkScenario(
         scenario_id="scen_tie",
         name="Identical Route Null Improvement",
-        environment=base.environment,
-        robot=base.robot,
-        mission=base.mission,
+        environment_summary=base.environment_summary,
+        mission_constraints=base.mission_constraints,
         agents=base.agents,
         judge=base.judge,
         budgets=base.budgets,
@@ -106,16 +103,14 @@ async def test_benchmark_includes_failed_runs_and_null_results_honestly() -> Non
         is_synthetic_fixture=True,
     )
 
-    # All agents fail in proposal -> both B and C fail, included in rates
     rt_fail = FakeAgentRuntime(fail_agents_in_proposal={"agent_shortest", "agent_safety"})
     res_fail = await run_benchmark(bench_cfg, rt_fail, judge_model=FakeJudgeModel())
     agg_c = res_fail.aggregates_by_mode[BenchmarkMode.MODE_C_MULTI_AGENT_DEBATE]
     assert agg_c.total_runs == 1
     assert agg_c.failed_runs == 1
     assert agg_c.valid_candidate_rate == 0.0
-    assert res_fail.runs[0].status == ExecutionStatus.FAILED
+    assert res_fail.runs[0].status == DebateStatus.FAILED
 
-    # Identical paths -> 0 score delta (tie reported honestly)
     rt_tie = FakeAgentRuntime(no_challenges_mode=True, identical_paths=True)
     res_tie = await run_benchmark(bench_cfg, rt_tie, judge_model=FakeJudgeModel())
     comp = res_tie.paired_comparisons[0]

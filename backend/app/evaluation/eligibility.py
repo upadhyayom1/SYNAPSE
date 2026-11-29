@@ -1,24 +1,45 @@
-"""Pure deterministic candidate eligibility filtering using Member 3 verification evidence."""
+"""Pure deterministic candidate eligibility filtering using Member 3 verification adapters."""
 
 from __future__ import annotations
 
-from app.schemas.debate import AgentFailureRecord
+import math
+
 from app.schemas.evidence import EvidenceRecord
 from app.schemas.judge import ExcludedCandidate, ExclusionReason, JudgeDecisionOutcome
-from app.schemas.navigation import PathOutcome, PathResult
+from app.schemas.navigation import (
+    EnvironmentSummary,
+    PathResultAdapter,
+    PathSearchStatus,
+    VerifiedMetrics,
+)
+from app.schemas.orchestration import AgentFailureRecord
+
+
+def all_scoring_metrics_finite(metrics: VerifiedMetrics) -> bool:
+    """Return True iff every metric required for scoring is finite and non-negative."""
+    values = (
+        metrics.distance_m,
+        float(metrics.turns),
+        metrics.travel_time_s,
+        metrics.energy,
+        metrics.min_clearance_m,
+        metrics.compute_ms,
+    )
+    return all(math.isfinite(v) and v >= 0.0 for v in values)
 
 
 def evaluate_candidate_eligibility(
-    candidate: PathResult,
+    candidate: PathResultAdapter,
     evidence_store: dict[str, EvidenceRecord],
     *,
     expected_revision: int,
+    environment_summary: EnvironmentSummary | None = None,
 ) -> tuple[bool, list[ExclusionReason]]:
     """
-    Validate whether a PathResult satisfies all hard eligibility invariants.
+    Validate whether a PathResultAdapter satisfies all hard eligibility invariants.
 
-    Never performs path geometry or collision math independently; relies exclusively on
-    Member 3's authoritative VerificationResult and canonical store provenance.
+    Never implements geometry or collision detection; enforces Member 3's verification
+    results, endpoint consistency, finite metrics, and store provenance.
     """
     reasons: list[ExclusionReason] = []
 
@@ -38,8 +59,16 @@ def evaluate_candidate_eligibility(
         )
 
     verification = candidate.verification
-    ev_record = evidence_store.get(verification.evidence_id)
+    if verification is None:
+        reasons.append(
+            ExclusionReason(
+                code="MISSING_VERIFICATION",
+                message="Candidate carries no VerificationResultAdapter.",
+            )
+        )
+        return False, reasons
 
+    ev_record = evidence_store.get(verification.evidence_id)
     if ev_record is None:
         reasons.append(
             ExclusionReason(
@@ -89,26 +118,37 @@ def evaluate_candidate_eligibility(
             )
         )
 
-    if verification.path_hash != candidate.path_hash:
+    if candidate.status != PathSearchStatus.FOUND:
         reasons.append(
             ExclusionReason(
-                code="PATH_HASH_MISMATCH",
-                message="Candidate path hash does not match verified path hash.",
-                details={
-                    "candidatePathHash": candidate.path_hash,
-                    "verifiedPathHash": verification.path_hash,
-                },
+                code=f"OUTCOME_{candidate.status.value.upper()}",
+                message=f"Planner status is '{candidate.status.value}', not 'found'.",
+                details={"status": candidate.status.value},
             )
         )
 
-    if candidate.outcome != PathOutcome.FOUND:
+    if not candidate.path:
         reasons.append(
             ExclusionReason(
-                code=f"OUTCOME_{candidate.outcome.value.upper()}",
-                message=f"Planner outcome is '{candidate.outcome.value}', not 'found'.",
-                details={"outcome": candidate.outcome.value},
+                code="EMPTY_PATH",
+                message="Candidate path has no coordinates.",
             )
         )
+    elif environment_summary is not None:
+        if candidate.path[0].as_tuple() != environment_summary.start.as_tuple():
+            reasons.append(
+                ExclusionReason(
+                    code="START_MISMATCH",
+                    message="Path does not start at mission start coordinate.",
+                )
+            )
+        if candidate.path[-1].as_tuple() != environment_summary.goal.as_tuple():
+            reasons.append(
+                ExclusionReason(
+                    code="GOAL_MISMATCH",
+                    message="Path does not reach mission goal coordinate.",
+                )
+            )
 
     if not verification.valid:
         reasons.append(
@@ -118,39 +158,14 @@ def evaluate_candidate_eligibility(
             )
         )
 
-    if not verification.reaches_goal:
-        reasons.append(
-            ExclusionReason(
-                code="GOAL_NOT_REACHED",
-                message="Path does not reach the mission goal cell.",
-            )
-        )
-
-    if not verification.checkpoints_satisfied:
-        reasons.append(
-            ExclusionReason(
-                code="CHECKPOINTS_UNMET",
-                message="Path fails to satisfy ordered mission checkpoints.",
-            )
-        )
-
-    if not verification.hard_constraints_satisfied:
-        reasons.append(
-            ExclusionReason(
-                code="HARD_CONSTRAINT_VIOLATION",
-                message="Path violates one or more mandatory hard constraints.",
-            )
-        )
-
     for violation in verification.violations:
-        if violation.severity == "hard":
+        if violation.severity == "error":
             reasons.append(
                 ExclusionReason(
                     code=violation.code,
                     message=violation.message,
                     details={
-                        "cell": list(violation.cell) if violation.cell else None,
-                        "segmentIndex": violation.segment_index,
+                        "cell": [violation.cell.row, violation.cell.col] if violation.cell else None
                     },
                 )
             )
@@ -162,7 +177,7 @@ def evaluate_candidate_eligibility(
                 message="Verified navigation metrics are missing.",
             )
         )
-    elif not verification.metrics.all_scoring_metrics_finite():
+    elif not all_scoring_metrics_finite(verification.metrics):
         reasons.append(
             ExclusionReason(
                 code="MALFORMED_METRICS",
@@ -174,13 +189,14 @@ def evaluate_candidate_eligibility(
 
 
 def filter_eligible_candidates(
-    candidates: dict[str, PathResult],
+    candidates: dict[str, PathResultAdapter],
     evidence_store: dict[str, EvidenceRecord],
     *,
     expected_revision: int,
-) -> tuple[list[PathResult], list[ExcludedCandidate]]:
+    environment_summary: EnvironmentSummary | None = None,
+) -> tuple[list[PathResultAdapter], list[ExcludedCandidate]]:
     """Partition candidates into deterministic eligible list and structured exclusions."""
-    eligible: list[PathResult] = []
+    eligible: list[PathResultAdapter] = []
     excluded: list[ExcludedCandidate] = []
 
     for candidate_id in sorted(candidates):
@@ -189,6 +205,7 @@ def filter_eligible_candidates(
             candidate,
             evidence_store,
             expected_revision=expected_revision,
+            environment_summary=environment_summary,
         )
         if is_ok:
             eligible.append(candidate)
@@ -206,7 +223,7 @@ def filter_eligible_candidates(
 
 
 def classify_no_eligible_outcome(
-    candidates: dict[str, PathResult],
+    candidates: dict[str, PathResultAdapter],
     failures: list[AgentFailureRecord] | None = None,
 ) -> tuple[JudgeDecisionOutcome, str]:
     """Distinguish proven infeasibility, search limits, invalid candidates, and no-route cases."""
@@ -222,24 +239,21 @@ def classify_no_eligible_outcome(
             "No feasible navigation candidate was observed.",
         )
 
-    outcomes = {c.outcome for c in values}
-    if PathOutcome.FOUND in outcomes:
+    statuses = {c.status for c in values}
+    if PathSearchStatus.FOUND in statuses:
         return (
             JudgeDecisionOutcome.INVALID_CANDIDATES,
             "All generated route candidates failed mandatory verification or hard constraints.",
         )
 
-    if PathOutcome.SEARCH_LIMIT in outcomes:
+    if PathSearchStatus.SEARCH_LIMIT in statuses:
         return (
             JudgeDecisionOutcome.SEARCH_LIMIT,
             "Search expansion or time limits prevented finding a verified feasible candidate.",
         )
 
-    all_proved_infeasible = (
-        all(c.outcome == PathOutcome.INFEASIBLE and c.planner_proof_infeasible for c in values)
-        and not failures
-    )
-    if all_proved_infeasible:
+    all_infeasible = all(c.status == PathSearchStatus.INFEASIBLE for c in values) and not failures
+    if all_infeasible:
         return (
             JudgeDecisionOutcome.PROVEN_INFEASIBLE,
             (

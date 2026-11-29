@@ -15,8 +15,9 @@ from app.evaluation import (
     score_candidate,
     validate_claim_against_evidence,
 )
-from app.schemas.common import utc_now
-from app.schemas.evidence import Claim, ClaimRelation, ClaimStatus, EvidenceRecord
+from app.schemas.common import GridPoint, ObjectiveType, utc_now
+from app.schemas.debate import Claim
+from app.schemas.evidence import EvidenceRecord
 from app.schemas.judge import (
     JudgeConfig,
     JudgeDecisionOutcome,
@@ -27,8 +28,12 @@ from app.schemas.judge import (
     TieBreakPolicy,
     build_scenario_anchors,
 )
-from app.schemas.navigation import ObjectiveType, PathOutcome, Violation
-from tests.fixtures.scenarios import make_environment, make_mission, make_path_result, make_robot
+from app.schemas.navigation import PathSearchStatus, ViolationRecord
+from tests.fixtures.scenarios import (
+    make_environment_summary,
+    make_mission_constraints,
+    make_path_result,
+)
 
 
 def _ev_map(*cands):
@@ -48,74 +53,75 @@ def _ev_map(*cands):
 
 def test_eligibility_rejects_all_invalid_conditions() -> None:
     """All invalid, stale, unverified, violated, and non-finite candidates are excluded."""
-    make_environment(revision=1)
+    env = make_environment_summary(revision=1)
     good = make_path_result(
         candidate_id="c_good", agent_id="a1", objective=ObjectiveType.SHORTEST_PATH
     )
 
-    # 1. Missing evidence from store
-    ok, reasons = evaluate_candidate_eligibility(good, {}, expected_revision=1)
+    ok, reasons = evaluate_candidate_eligibility(
+        good, {}, expected_revision=1, environment_summary=env
+    )
     assert not ok
     assert any(r.code == "MISSING_EVIDENCE" for r in reasons)
 
-    # 2. Stale revision
     stale = make_path_result(
         candidate_id="c_stale",
         agent_id="a1",
         objective=ObjectiveType.SHORTEST_PATH,
         environment_revision=2,
     )
-    ok, reasons = evaluate_candidate_eligibility(stale, _ev_map(stale), expected_revision=1)
+    ok, reasons = evaluate_candidate_eligibility(
+        stale, _ev_map(stale), expected_revision=1, environment_summary=env
+    )
     assert not ok
     assert any(r.code == "STALE_ENVIRONMENT_REVISION" for r in reasons)
 
-    # 3. Collision & hard violation
     colliding = make_path_result(
         candidate_id="c_col",
         agent_id="a1",
         objective=ObjectiveType.SHORTEST_PATH,
         valid=False,
-        hard_constraints_satisfied=False,
-        violations=[Violation(code="COLLISION", message="Hit obstacle", severity="hard")],
+        violations=[ViolationRecord(code="COLLISION", message="Hit obstacle", severity="error")],
     )
-    ok, reasons = evaluate_candidate_eligibility(colliding, _ev_map(colliding), expected_revision=1)
+    ok, reasons = evaluate_candidate_eligibility(
+        colliding, _ev_map(colliding), expected_revision=1, environment_summary=env
+    )
     assert not ok
     assert any(r.code == "COLLISION" for r in reasons)
 
-    # 4. Goal or checkpoints unmet
-    no_goal = make_path_result(
-        candidate_id="c_nogoal",
+    wrong_end = make_path_result(
+        candidate_id="c_wrongend",
         agent_id="a1",
         objective=ObjectiveType.SHORTEST_PATH,
-        reaches_goal=False,
-        checkpoints_satisfied=False,
-    )
-    ok, reasons = evaluate_candidate_eligibility(no_goal, _ev_map(no_goal), expected_revision=1)
-    assert not ok
-    codes = {r.code for r in reasons}
-    assert "GOAL_NOT_REACHED" in codes and "CHECKPOINTS_UNMET" in codes
-
-    # 5. Nonfinite metric
-    bad_metric = good.model_copy(
-        update={
-            "verification": good.verification.model_copy(
-                update={
-                    "metrics": good.verification.metrics.model_copy(update={"distance_m": math.nan})
-                }
-            )
-        }
+        path=[GridPoint(row=0, col=0), GridPoint(row=0, col=1)],
     )
     ok, reasons = evaluate_candidate_eligibility(
-        bad_metric, _ev_map(bad_metric), expected_revision=1
+        wrong_end, _ev_map(wrong_end), expected_revision=1, environment_summary=env
+    )
+    assert not ok
+    codes = {r.code for r in reasons}
+    assert "START_MISMATCH" in codes and "GOAL_MISMATCH" in codes
+
+    assert good.verification is not None and good.verification.metrics is not None
+    bad_metrics_obj = good.verification.metrics.model_copy(update={"distance_m": math.nan})
+    bad_ver_obj = good.verification.model_copy(update={"metrics": bad_metrics_obj})
+    bad_metric = good.model_copy(update={"verification": bad_ver_obj})
+    ev_with_bad = _ev_map(good)
+    ev_with_bad[good.verification.evidence_id] = ev_with_bad[
+        good.verification.evidence_id
+    ].model_copy(update={"verification": bad_ver_obj})
+    ok, reasons = evaluate_candidate_eligibility(
+        bad_metric, ev_with_bad, expected_revision=1, environment_summary=env
     )
     assert not ok
     assert any(r.code == "MALFORMED_METRICS" for r in reasons)
 
-    # 6. Provenance mismatch
     ev_other = _ev_map(good)
     ev_id = good.verification.evidence_id
     ev_other[ev_id] = ev_other[ev_id].model_copy(update={"agent_id": "other_agent"})
-    ok, reasons = evaluate_candidate_eligibility(good, ev_other, expected_revision=1)
+    ok, reasons = evaluate_candidate_eligibility(
+        good, ev_other, expected_revision=1, environment_summary=env
+    )
     assert not ok
     assert any(r.code == "INCONSISTENT_EVIDENCE_PROVENANCE" for r in reasons)
 
@@ -168,10 +174,9 @@ def test_normalization_directions_clamping_and_zero_range() -> None:
 
 def test_mission_priority_changes_preferred_candidate_and_fixed_anchors() -> None:
     """Changing judge priorities flips the #1 ranked eligible candidate; anchors stay fixed."""
-    env = make_environment()
-    robot = make_robot()
-    mission = make_mission(env)
-    anchors = build_scenario_anchors(env, robot, mission)
+    env = make_environment_summary()
+    constraints = make_mission_constraints(env)
+    anchors = build_scenario_anchors(env, constraints)
 
     short_cand = make_path_result(
         candidate_id="c_short",
@@ -216,7 +221,6 @@ def test_mission_priority_changes_preferred_candidate_and_fixed_anchors() -> Non
     assert rank_dist[0].candidate_id == "c_short"
     assert rank_safe[0].candidate_id == "c_safe"
 
-    # Fixed anchors: adding a third outlier candidate does NOT change c_short's score
     extra = make_path_result(
         candidate_id="c_extra",
         agent_id="a_extra",
@@ -236,12 +240,10 @@ def test_mission_priority_changes_preferred_candidate_and_fixed_anchors() -> Non
 
 def test_deterministic_tie_breaking() -> None:
     """Equal composite scores break deterministically by higher clearance, lower distance, ID."""
-    env = make_environment()
-    robot = make_robot()
-    mission = make_mission(env)
-    anchors = build_scenario_anchors(env, robot, mission)
+    env = make_environment_summary()
+    constraints = make_mission_constraints(env)
+    anchors = build_scenario_anchors(env, constraints)
 
-    # Equal total score (only distance_m and min_clearance_m vary while turns weight is 1.0)
     cfg = JudgeConfig(
         weights=JudgeWeights(
             distance_m=0.0,
@@ -277,21 +279,18 @@ def test_deterministic_tie_breaking() -> None:
 
 def test_no_eligible_outcome_classification() -> None:
     """Accurately distinguish proven infeasible, search limit, invalid candidates, and failure."""
+    env = make_environment_summary()
+    jcfg = JudgeConfig.from_preset(
+        MissionPreset.BALANCED,
+        anchors=build_scenario_anchors(env, make_mission_constraints(env)),
+    )
+
     inf_cand = make_path_result(
         candidate_id="c_inf",
         agent_id="a1",
         objective=ObjectiveType.SHORTEST_PATH,
-        outcome=PathOutcome.INFEASIBLE,
+        status=PathSearchStatus.INFEASIBLE,
         valid=False,
-        reaches_goal=False,
-        hard_constraints_satisfied=False,
-        planner_proof_infeasible=True,
-    )
-    jcfg = JudgeConfig.from_preset(
-        MissionPreset.BALANCED,
-        anchors=build_scenario_anchors(
-            make_environment(), make_robot(), make_mission(make_environment())
-        ),
     )
     sum_inf = evaluate_candidates({"c_inf": inf_cand}, _ev_map(inf_cand), jcfg, expected_revision=1)
     assert sum_inf.no_eligible_outcome == JudgeDecisionOutcome.PROVEN_INFEASIBLE
@@ -300,10 +299,8 @@ def test_no_eligible_outcome_classification() -> None:
         candidate_id="c_lim",
         agent_id="a1",
         objective=ObjectiveType.SHORTEST_PATH,
-        outcome=PathOutcome.SEARCH_LIMIT,
+        status=PathSearchStatus.SEARCH_LIMIT,
         valid=False,
-        reaches_goal=False,
-        hard_constraints_satisfied=False,
     )
     sum_lim = evaluate_candidates({"c_lim": lim_cand}, _ev_map(lim_cand), jcfg, expected_revision=1)
     assert sum_lim.no_eligible_outcome == JudgeDecisionOutcome.SEARCH_LIMIT
@@ -312,9 +309,8 @@ def test_no_eligible_outcome_classification() -> None:
         candidate_id="c_bad",
         agent_id="a1",
         objective=ObjectiveType.SHORTEST_PATH,
-        outcome=PathOutcome.FOUND,
+        status=PathSearchStatus.FOUND,
         valid=False,
-        hard_constraints_satisfied=False,
     )
     sum_bad = evaluate_candidates(
         {"c_bad": bad_found}, _ev_map(bad_found), jcfg, expected_revision=1
@@ -322,8 +318,8 @@ def test_no_eligible_outcome_classification() -> None:
     assert sum_bad.no_eligible_outcome == JudgeDecisionOutcome.INVALID_CANDIDATES
 
 
-def test_claim_validation_rejects_heterogeneous_objective_cost_and_wrong_numbers() -> None:
-    """Reject cross-objective objective_cost comparisons and numeric/unit mismatches."""
+def test_claim_validation_rejects_mismatches_and_incompatible_units() -> None:
+    """Reject numeric mismatches, unit mismatches, and evidence/candidate mismatches."""
     c1 = make_path_result(
         candidate_id="c1",
         agent_id="a1",
@@ -340,38 +336,33 @@ def test_claim_validation_rejects_heterogeneous_objective_cost_and_wrong_numbers
     )
     cands = {"c1": c1, "c2": c2}
     evs = _ev_map(c1, c2)
+    assert c1.verification is not None and c2.verification is not None
 
     valid_claim = Claim(
         claim_id="clm_ok",
-        candidate_id="c1",
-        evidence_id=c1.verification.evidence_id,
-        metric_key="distance_m",
-        value=14.0,
+        target_candidate_id="c1",
+        environment_revision=1,
+        metric_name="distance_m",
+        claimed_value=14.0,
         unit="m",
-        relation=ClaimRelation.LESS_THAN,
-        compared_candidate_id="c2",
-        compared_evidence_id=c2.verification.evidence_id,
-        compared_value=18.0,
-        explanation="c1 is shorter than c2.",
-    )
-    assert (
-        validate_claim_against_evidence(valid_claim, cands, evs, expected_revision=1).status
-        == ClaimStatus.VALIDATED
-    )
-
-    bad_hetero = Claim(
-        claim_id="clm_hetero",
-        candidate_id="c1",
+        statement="c1 verified distance is 14.0 m.",
         evidence_id=c1.verification.evidence_id,
-        metric_key="objective_cost",
-        value=14.0,
-        unit="objective_units",
-        relation=ClaimRelation.GREATER_THAN,
-        compared_candidate_id="c2",
-        compared_evidence_id=c2.verification.evidence_id,
-        compared_value=4.5,
-        explanation="Invalid cross-objective cost comparison.",
     )
-    res_h = validate_claim_against_evidence(bad_hetero, cands, evs, expected_revision=1)
-    assert res_h.status == ClaimStatus.REJECTED
-    assert "heterogeneous" in (res_h.validation_note or "")
+    res_ok = validate_claim_against_evidence(valid_claim, cands, evs, expected_revision=1)
+    assert res_ok.verified is True
+    assert res_ok.rejection_reason is None
+
+    bad_num = valid_claim.model_copy(update={"claimed_value": 99.0})
+    res_num = validate_claim_against_evidence(bad_num, cands, evs, expected_revision=1)
+    assert res_num.verified is False
+    assert "NUMERICAL_MISMATCH" in (res_num.rejection_reason or "")
+
+    bad_unit = valid_claim.model_copy(update={"unit": "seconds"})
+    res_unit = validate_claim_against_evidence(bad_unit, cands, evs, expected_revision=1)
+    assert res_unit.verified is False
+    assert "UNIT_MISMATCH" in (res_unit.rejection_reason or "")
+
+    wrong_ev = valid_claim.model_copy(update={"evidence_id": c2.verification.evidence_id})
+    res_mismatch = validate_claim_against_evidence(wrong_ev, cands, evs, expected_revision=1)
+    assert res_mismatch.verified is False
+    assert "EVIDENCE_CANDIDATE_MISMATCH" in (res_mismatch.rejection_reason or "")

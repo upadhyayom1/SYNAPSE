@@ -3,20 +3,20 @@
 from __future__ import annotations
 
 from app.evaluation.claims import validate_claim_against_evidence
-from app.schemas.evidence import ClaimStatus, EvidenceRecord
+from app.schemas.evidence import EvidenceRecord
 from app.schemas.judge import (
     CandidateScoreBreakdown,
     JudgeConfig,
     JudgeRawDecision,
 )
-from app.schemas.navigation import PathResult
+from app.schemas.navigation import PathResultAdapter
 
 
 def validate_judge_decision(
     raw: JudgeRawDecision,
     *,
     ranked_candidates: list[CandidateScoreBreakdown],
-    candidates: dict[str, PathResult],
+    candidates: dict[str, PathResultAdapter],
     evidence_store: dict[str, EvidenceRecord],
     judge_config: JudgeConfig,
     expected_revision: int,
@@ -90,12 +90,18 @@ def validate_judge_decision(
                     f"{ev_rec.environment_revision}."
                 )
 
-        selected_ev_id = selected_candidate.verification.evidence_id
-        if selected_ev_id not in raw.cited_evidence_ids:
+        if selected_candidate.verification is None:
             errors.append(
-                "Cited evidenceIds must include the selected candidate's evidence "
-                f"'{selected_ev_id}'."
+                f"Selected candidate '{raw.selected_candidate_id}' is missing "
+                "verification evidence."
             )
+        else:
+            selected_ev_id = selected_candidate.verification.evidence_id
+            if selected_ev_id not in raw.cited_evidence_ids:
+                errors.append(
+                    "Cited evidenceIds must include the selected candidate's evidence "
+                    f"'{selected_ev_id}'."
+                )
 
     for claim in raw.cited_claims:
         validated = validate_claim_against_evidence(
@@ -104,9 +110,10 @@ def validate_judge_decision(
             evidence_store,
             expected_revision=expected_revision,
         )
-        if validated.status != ClaimStatus.VALIDATED:
+        if validated.verified is not True:
             errors.append(
-                f"Cited claim '{claim.claim_id}' failed verification: {validated.validation_note}"
+                f"Cited claim '{claim.claim_id}' failed verification: "
+                f"{validated.rejection_reason or 'verification failed'}"
             )
 
     for alt in raw.rejected_alternatives:

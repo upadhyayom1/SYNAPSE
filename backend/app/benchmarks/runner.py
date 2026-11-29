@@ -14,9 +14,14 @@ from app.benchmarks.modes import (
     build_mode_debate_config,
     extract_frozen_proposal_results,
 )
-from app.orchestration.ports import AgentRuntime, ControlPort, EventSink, JudgeModelPort
+from app.orchestration.ports import (
+    AgentRuntime,
+    ControlPort,
+    EventSink,
+    JudgeModelPort,
+    NavigationPort,
+)
 from app.orchestration.runner import run_debate
-from app.schemas.agent import AgentPhaseResult
 from app.schemas.benchmark import (
     BenchmarkConfig,
     BenchmarkMode,
@@ -24,6 +29,8 @@ from app.schemas.benchmark import (
     BenchmarkRunRecord,
 )
 from app.schemas.common import stable_digest, utc_now
+from app.schemas.debate import AgentPhaseResult
+from app.schemas.navigation import PathResultAdapter
 
 
 async def run_benchmark(
@@ -33,6 +40,7 @@ async def run_benchmark(
     judge_model: JudgeModelPort | None = None,
     event_sink: EventSink | None = None,
     control: ControlPort | None = None,
+    navigation_port: NavigationPort | None = None,
 ) -> BenchmarkResult:
     """
     Execute a controlled multi-arm benchmark across configured scenarios, seeds, and modes.
@@ -48,9 +56,8 @@ async def run_benchmark(
     ) -> list[BenchmarkRunRecord]:
         scenario = config.scenarios[scenario_idx]
         trial_records: list[BenchmarkRunRecord] = []
-        frozen_for_c: dict[str, AgentPhaseResult] | None = None
+        frozen_for_c: tuple[dict[str, AgentPhaseResult], dict[str, PathResultAdapter]] | None = None
 
-        # Order modes so Mode B runs prior to Mode C when reusing frozen initial proposals
         ordered_modes = list(config.modes)
         if (
             config.reuse_frozen_initial_proposals
@@ -81,9 +88,14 @@ async def run_benchmark(
             if (
                 mode == BenchmarkMode.MODE_C_MULTI_AGENT_DEBATE
                 and config.reuse_frozen_initial_proposals
-                and frozen_for_c
+                and frozen_for_c is not None
+                and frozen_for_c[0]
             ):
-                active_runtime = FrozenProposalReplayRuntime(runtime, frozen_for_c)
+                active_runtime = FrozenProposalReplayRuntime(
+                    runtime,
+                    frozen_for_c[0],
+                    frozen_candidates=frozen_for_c[1],
+                )
                 reused_flag = True
 
             async with sem:
@@ -93,6 +105,7 @@ async def run_benchmark(
                     event_sink,
                     control,
                     judge_model=judge_model,
+                    navigation_port=navigation_port,
                 )
 
             if (

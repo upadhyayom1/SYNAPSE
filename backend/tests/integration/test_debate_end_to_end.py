@@ -17,9 +17,9 @@ from app.schemas.benchmark import (
     BenchmarkMode,
     BenchmarkScenario,
 )
-from app.schemas.debate import DebateResult, ExecutionBudgets, ExecutionStatus, StopReason
 from app.schemas.events import DebateEvent, DebateEventType
 from app.schemas.judge import JudgeDecisionOutcome, JudgeWeights, MissionPreset
+from app.schemas.orchestration import DebateResult, DebateStatus, ExecutionBudgets, StopReason
 from tests.fixtures.fake_runtime import FakeAgentRuntime, FakeJudgeModel, RecordingEventSink
 from tests.fixtures.scenarios import make_debate_config
 
@@ -42,7 +42,7 @@ async def test_e2e_complete_debate_refinement_and_serializable_result() -> None:
         judge_model=FakeJudgeModel(),
     )
 
-    assert result.status == ExecutionStatus.COMPLETED
+    assert result.status == DebateStatus.COMPLETED
     assert result.rebuttal_satisfied is True
     assert len(result.initial_proposals) == 3
     assert len(result.refined_candidates) == 1
@@ -52,7 +52,6 @@ async def test_e2e_complete_debate_refinement_and_serializable_result() -> None:
     assert result.verdict.fallback_used is False
     assert result.selected_candidate_id == result.refined_candidates[0].candidate_id
 
-    # Complete event sequence verified
     etypes = sink.event_types
     for expected in (
         DebateEventType.DEBATE_INITIALIZED.value,
@@ -69,7 +68,6 @@ async def test_e2e_complete_debate_refinement_and_serializable_result() -> None:
     ):
         assert expected in etypes
 
-    # Complete JSON serializable round-trip
     raw_json = json.dumps(result.model_dump(mode="json", by_alias=True))
     reloaded = DebateResult.model_validate(json.loads(raw_json))
     assert reloaded.selected_candidate_id == result.selected_candidate_id
@@ -92,7 +90,7 @@ async def test_e2e_two_agents_and_five_agents_configurable() -> None:
             InProcessControlPort(),
             judge_model=FakeJudgeModel(),
         )
-        assert res.status == ExecutionStatus.COMPLETED
+        assert res.status == DebateStatus.COMPLETED
         assert res.rebuttal_satisfied is True
         assert len(res.initial_proposals) == count
         assert res.verdict is not None
@@ -118,7 +116,7 @@ async def test_e2e_invalid_candidate_cannot_win_even_when_judge_attempts() -> No
     assert res.verdict is not None
     assert res.verdict.fallback_used is True
     assert res.verdict.outcome == JudgeDecisionOutcome.SELECTED_WITH_FALLBACK
-    assert res.status == ExecutionStatus.COMPLETED_DEGRADED
+    assert res.status == DebateStatus.COMPLETED_DEGRADED
     excluded_ids = {e.candidate_id for e in res.verdict.excluded_candidates}
     assert any("agent_shortest" in cid for cid in excluded_ids)
     assert res.selected_candidate_id not in excluded_ids
@@ -200,7 +198,7 @@ async def test_e2e_checkpoint_resume_and_cancellation() -> None:
         checkpointer=cp,
         thread_id="e2e_thread_1",
     )
-    assert paused.status == ExecutionStatus.PAUSED
+    assert paused.status == DebateStatus.PAUSED
     assert paused.resumable is True
 
     ctrl.request_resume()
@@ -213,7 +211,7 @@ async def test_e2e_checkpoint_resume_and_cancellation() -> None:
         control=ctrl,
         judge_model=FakeJudgeModel(),
     )
-    assert resumed.status == ExecutionStatus.COMPLETED
+    assert resumed.status == DebateStatus.COMPLETED
     assert resumed.stop_reason in (StopReason.CONSENSUS, StopReason.MAX_ROUNDS_REACHED)
 
 
@@ -227,9 +225,8 @@ async def test_e2e_three_arm_benchmark_comparison() -> None:
             BenchmarkScenario(
                 scenario_id="s1",
                 name="Scenario 1",
-                environment=cfg.environment,
-                robot=cfg.robot,
-                mission=cfg.mission,
+                environment_summary=cfg.environment_summary,
+                mission_constraints=cfg.mission_constraints,
                 agents=cfg.agents,
                 judge=cfg.judge,
                 budgets=cfg.budgets,
@@ -274,4 +271,4 @@ def test_standalone_cli_script_exports_valid_json(tmp_path: Path) -> None:
     assert out_file.exists()
     data = json.loads(out_file.read_text(encoding="utf-8"))
     reloaded = DebateResult.model_validate(data)
-    assert reloaded.status == ExecutionStatus.COMPLETED
+    assert reloaded.status == DebateStatus.COMPLETED

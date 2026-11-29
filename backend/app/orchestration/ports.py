@@ -6,38 +6,104 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
-from app.schemas.agent import AgentPhaseRequest, AgentPhaseResult, ModelProfile, ResourceUsage
-from app.schemas.debate import HumanInterventionRequest
+from app.agents.ports import AgentRuntime, NavigationPort
+from app.schemas.agent import ModelProfile, UsageMetrics
 from app.schemas.events import DebateEvent
 from app.schemas.judge import JudgeRawDecision
 from app.schemas.navigation import (
+    EnvironmentSummary,
     EvaluatePathRequest,
     GeneratePathRequest,
-    PathResult,
-    VerificationResult,
+    MissionConstraints,
+    PathResultAdapter,
+    VerificationResultAdapter,
 )
+from app.schemas.orchestration import HumanInterventionRequest
 
 
-@runtime_checkable
-class AgentRuntime(Protocol):
-    """Member 1 single-agent phase execution interface consumed by the LangGraph workflow."""
+class RecordingNavigationPort:
+    """
+    Transparent wrapper around Member 1/3 NavigationPort that records generated paths
+    and verification results by candidate_id / evidence_id during a debate run.
 
-    async def execute(self, request: AgentPhaseRequest) -> AgentPhaseResult:
-        """Execute one bounded phase invocation for a single configured agent."""
-        ...
+    This bridges Member 1's BoundedAgentRuntime (which returns candidate_ids and
+    evidence_ids in proposal traces) without modifying Member 1's agent runtime code.
+    """
 
+    def __init__(self, inner: NavigationPort) -> None:
+        self._inner = inner
+        self._lock = asyncio.Lock()
+        self._candidates: dict[str, PathResultAdapter] = {}
+        self._verifications: dict[str, VerificationResultAdapter] = {}
+        self._agent_candidates: dict[str, list[str]] = {}
 
-@runtime_checkable
-class NavigationPort(Protocol):
-    """Member 3 deterministic navigation and verification port."""
+    @property
+    def inner(self) -> NavigationPort:
+        """Return the wrapped NavigationPort implementation."""
+        return self._inner
 
-    async def generate(self, request: GeneratePathRequest) -> PathResult:
-        """Generate and verify a candidate path for the requested objective/planner."""
-        ...
+    async def get_environment_summary(
+        self,
+        session_id: str,
+        environment_revision: int,
+    ) -> EnvironmentSummary:
+        """Forward environment summary lookup."""
+        return await self._inner.get_environment_summary(session_id, environment_revision)
 
-    async def evaluate(self, request: EvaluatePathRequest) -> VerificationResult:
-        """Verify an arbitrary path against frozen mission and robot constraints."""
-        ...
+    async def get_mission_constraints(
+        self,
+        session_id: str,
+        environment_revision: int,
+    ) -> MissionConstraints:
+        """Forward mission constraints lookup."""
+        return await self._inner.get_mission_constraints(session_id, environment_revision)
+
+    async def generate(self, request: GeneratePathRequest) -> PathResultAdapter:
+        """Forward path generation and cache returned PathResultAdapter and verification."""
+        result = await self._inner.generate(request)
+        async with self._lock:
+            self._candidates[result.candidate_id] = result
+            self._agent_candidates.setdefault(result.agent_id, []).append(result.candidate_id)
+            if result.verification is not None:
+                self._verifications[result.verification.evidence_id] = result.verification
+        return result
+
+    async def evaluate(self, request: EvaluatePathRequest) -> VerificationResultAdapter:
+        """Forward path verification and cache returned VerificationResultAdapter."""
+        verification = await self._inner.evaluate(request)
+        async with self._lock:
+            self._verifications[verification.evidence_id] = verification
+        return verification
+
+    def get_candidate(self, candidate_id: str) -> PathResultAdapter | None:
+        """Retrieve a recorded PathResultAdapter by candidate_id."""
+        return self._candidates.get(candidate_id)
+
+    def get_verification(self, evidence_id: str) -> VerificationResultAdapter | None:
+        """Retrieve a recorded VerificationResultAdapter by evidence_id."""
+        return self._verifications.get(evidence_id)
+
+    def latest_candidate_for_agent(self, agent_id: str) -> PathResultAdapter | None:
+        """Return the most recently generated PathResultAdapter for `agent_id`."""
+        ids = self._agent_candidates.get(agent_id)
+        if not ids:
+            return None
+        return self._candidates.get(ids[-1])
+
+    def all_candidates(self) -> dict[str, PathResultAdapter]:
+        """Return a shallow snapshot of all recorded candidates."""
+        return dict(self._candidates)
+
+    def all_verifications(self) -> dict[str, VerificationResultAdapter]:
+        """Return a shallow snapshot of all recorded verifications."""
+        return dict(self._verifications)
+
+    def record_external_candidate(self, candidate: PathResultAdapter) -> None:
+        """Record an already-verified PathResultAdapter (used for frozen benchmark replay)."""
+        self._candidates[candidate.candidate_id] = candidate
+        self._agent_candidates.setdefault(candidate.agent_id, []).append(candidate.candidate_id)
+        if candidate.verification is not None:
+            self._verifications[candidate.verification.evidence_id] = candidate.verification
 
 
 @runtime_checkable
@@ -84,7 +150,8 @@ class JudgeModelCallResult:
     """Structured result returned by a JudgeModelPort invocation."""
 
     decision: JudgeRawDecision | None
-    usage: ResourceUsage = field(default_factory=ResourceUsage)
+    usage: UsageMetrics = field(default_factory=UsageMetrics)
+    failed_model_calls: int = 0
     raw_text: str | None = None
     error: str | None = None
 
@@ -179,3 +246,16 @@ class InProcessControlPort:
             drained = list(self._interventions)
             self._interventions.clear()
             return drained
+
+
+__all__ = [
+    "AgentRuntime",
+    "ControlPort",
+    "EventSink",
+    "InProcessControlPort",
+    "JudgeModelCallResult",
+    "JudgeModelPort",
+    "NavigationPort",
+    "NoOpEventSink",
+    "RecordingNavigationPort",
+]

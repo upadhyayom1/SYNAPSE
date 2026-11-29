@@ -8,10 +8,10 @@ from typing import Any
 
 from pydantic import Field, field_validator, model_validator
 
-from app.schemas.agent import ModelProfile, ResourceUsage
-from app.schemas.common import CamelModel
-from app.schemas.evidence import Claim
-from app.schemas.navigation import Environment, MissionConfig, RobotConfig
+from app.schemas.agent import ModelProfile, UsageMetrics
+from app.schemas.common import RoboBaseModel
+from app.schemas.debate import Claim
+from app.schemas.navigation import EnvironmentSummary, MissionConstraints
 
 SCORING_METRIC_KEYS: tuple[str, ...] = (
     "distance_m",
@@ -47,7 +47,7 @@ class TieBreakPolicy(StrEnum):
     DISTANCE_THEN_CLEARANCE_THEN_ID = "distance_then_clearance_then_id"
 
 
-class MetricAnchor(CamelModel):
+class MetricAnchor(RoboBaseModel):
     """Fixed scenario-level normalization bounds [lower, upper]."""
 
     metric_key: str = Field(min_length=1)
@@ -73,7 +73,7 @@ class MetricAnchor(CamelModel):
         return self
 
 
-class JudgeWeights(CamelModel):
+class JudgeWeights(RoboBaseModel):
     """Non-negative scoring weights across canonical navigation metrics."""
 
     distance_m: float = Field(default=0.20, ge=0.0)
@@ -172,50 +172,36 @@ class JudgeWeights(CamelModel):
 
 
 def build_scenario_anchors(
-    environment: Environment,
-    robot: RobotConfig,
-    mission: MissionConfig,
+    environment: EnvironmentSummary,
+    constraints: MissionConstraints,
 ) -> dict[str, MetricAnchor]:
     """Derive deterministic fixed pre-run anchors solely from scenario geometry and limits."""
-    span_cells = max(environment.width + environment.height, 4)
-    manhattan_cells = abs(environment.goal[0] - environment.start[0]) + abs(
-        environment.goal[1] - environment.start[1]
+    span_cells = max(environment.rows + environment.cols, 4)
+    manhattan_cells = abs(environment.goal.row - environment.start.row) + abs(
+        environment.goal.col - environment.start.col
     )
     min_dist = max(0.0, manhattan_cells * environment.cell_size_m)
-    max_dist = (
-        mission.max_distance_m
-        or robot.max_distance_m
-        or (float(environment.width * environment.height) * environment.cell_size_m)
+    max_dist = constraints.max_distance_m or (
+        float(environment.rows * environment.cols) * environment.cell_size_m
     )
     max_dist = max(max_dist, min_dist + environment.cell_size_m)
 
-    min_time = min_dist / robot.speed_mps
+    min_time = min_dist / constraints.robot_speed_mps
     max_turns = float(max(span_cells, 8))
-    max_time = (
-        mission.max_travel_time_s
-        or robot.max_travel_time_s
-        or ((max_dist / robot.speed_mps) + (max_turns * robot.turn_delay_s))
+    max_time = constraints.max_travel_time_s or (
+        (max_dist / constraints.robot_speed_mps) + (max_turns * constraints.turn_delay_s)
     )
     max_time = max(max_time, min_time + 1.0)
 
-    min_energy = min_dist * robot.energy_per_meter
-    max_energy = (
-        mission.max_energy
-        or robot.max_energy
-        or ((max_dist * robot.energy_per_meter * 2.0) + (max_turns * robot.energy_per_turn))
-    )
+    min_energy = min_dist
+    max_energy = constraints.max_energy or ((max_dist * 2.0) + (max_turns * 0.25))
     max_energy = max(max_energy, min_energy + 1.0)
 
-    min_clearance = max(
-        0.0,
-        mission.min_clearance_m if mission.min_clearance_m is not None else robot.min_clearance_m,
-    )
+    min_clearance = max(0.0, constraints.min_clearance_m)
     max_clearance = max(
         min_clearance + environment.cell_size_m,
-        0.5 * min(environment.width, environment.height) * environment.cell_size_m,
+        0.5 * min(environment.rows, environment.cols) * environment.cell_size_m,
     )
-
-    max_compute_ms = mission.max_planner_time_ms or 500.0
 
     return {
         "distance_m": MetricAnchor(
@@ -237,7 +223,7 @@ def build_scenario_anchors(
             lower=0.0,
             upper=max_turns,
             direction=MetricDirection.LOWER_IS_BETTER,
-            unit="count",
+            unit="turns",
         ),
         "min_clearance_m": MetricAnchor(
             metric_key="min_clearance_m",
@@ -251,19 +237,19 @@ def build_scenario_anchors(
             lower=min_energy,
             upper=max_energy,
             direction=MetricDirection.LOWER_IS_BETTER,
-            unit="modeled_units",
+            unit="units",
         ),
         "compute_ms": MetricAnchor(
             metric_key="compute_ms",
             lower=0.0,
-            upper=max_compute_ms,
+            upper=500.0,
             direction=MetricDirection.LOWER_IS_BETTER,
             unit="ms",
         ),
     }
 
 
-class JudgeConfig(CamelModel):
+class JudgeConfig(RoboBaseModel):
     """Configuration governing deterministic scoring and AI judge decisions."""
 
     schema_version: int = 1
@@ -313,7 +299,7 @@ class JudgeConfig(CamelModel):
         )
 
 
-class ExclusionReason(CamelModel):
+class ExclusionReason(RoboBaseModel):
     """Typed reason a candidate failed deterministic eligibility checks."""
 
     code: str = Field(min_length=1)
@@ -321,7 +307,7 @@ class ExclusionReason(CamelModel):
     details: dict[str, Any] = Field(default_factory=dict)
 
 
-class ExcludedCandidate(CamelModel):
+class ExcludedCandidate(RoboBaseModel):
     """Candidate excluded prior to scoring alongside all failure reasons."""
 
     candidate_id: str = Field(min_length=1)
@@ -330,7 +316,7 @@ class ExcludedCandidate(CamelModel):
     reasons: list[ExclusionReason] = Field(min_length=1)
 
 
-class MetricScoreDetail(CamelModel):
+class MetricScoreDetail(RoboBaseModel):
     """Transparent per-metric normalization and weighted score contribution."""
 
     metric_key: str = Field(min_length=1)
@@ -345,7 +331,7 @@ class MetricScoreDetail(CamelModel):
     weighted_contribution: float
 
 
-class CandidateScoreBreakdown(CamelModel):
+class CandidateScoreBreakdown(RoboBaseModel):
     """Complete deterministic scoring record for one eligible candidate."""
 
     candidate_id: str = Field(min_length=1)
@@ -372,14 +358,14 @@ class JudgeDecisionOutcome(StrEnum):
     EXECUTION_FAILURE = "execution_failure"
 
 
-class AlternativeSummary(CamelModel):
+class AlternativeSummary(RoboBaseModel):
     """Judge explanation for why a competing candidate was not chosen."""
 
     candidate_id: str = Field(min_length=1)
     reason: str = Field(min_length=1)
 
 
-class JudgeRawDecision(CamelModel):
+class JudgeRawDecision(RoboBaseModel):
     """Structured output schema requested from the AI judge model."""
 
     selected_candidate_id: str = Field(min_length=1)
@@ -394,7 +380,7 @@ class JudgeRawDecision(CamelModel):
     override_justification: str | None = None
 
 
-class JudgeVerdict(CamelModel):
+class JudgeVerdict(RoboBaseModel):
     """Validated final decision record produced by the judging subsystem."""
 
     schema_version: int = 1
@@ -422,5 +408,5 @@ class JudgeVerdict(CamelModel):
     selection_policy_used: str = Field(default="ai_judge_validated", min_length=1)
     validation_errors: list[str] = Field(default_factory=list)
     repair_attempted: bool = False
-    judge_usage: ResourceUsage = Field(default_factory=ResourceUsage)
+    judge_usage: UsageMetrics = Field(default_factory=UsageMetrics)
     manual_override: dict[str, Any] | None = None

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from app.evaluation.ranking import EvaluationSummary
-from app.schemas.agent import ResourceUsage
+from app.schemas.agent import UsageMetrics
 from app.schemas.judge import (
     AlternativeSummary,
     JudgeConfig,
     JudgeDecisionOutcome,
     JudgeVerdict,
 )
-from app.schemas.navigation import PathResult
+from app.schemas.navigation import PathResultAdapter
 
 
 def build_no_candidate_verdict(
@@ -18,7 +18,7 @@ def build_no_candidate_verdict(
     judge_config: JudgeConfig,
     *,
     environment_revision: int,
-    usage: ResourceUsage | None = None,
+    usage: UsageMetrics | None = None,
 ) -> JudgeVerdict:
     """Build an explicit structured verdict when zero eligible candidates exist."""
     outcome = summary.no_eligible_outcome or JudgeDecisionOutcome.NO_FEASIBLE_CANDIDATE
@@ -55,20 +55,20 @@ def build_no_candidate_verdict(
         selection_policy_used="no_eligible_candidate",
         validation_errors=[],
         repair_attempted=False,
-        judge_usage=usage or ResourceUsage(),
+        judge_usage=usage or UsageMetrics(),
     )
 
 
 def build_deterministic_fallback_verdict(
     summary: EvaluationSummary,
-    candidates: dict[str, PathResult],
+    candidates: dict[str, PathResultAdapter],
     judge_config: JudgeConfig,
     *,
     environment_revision: int,
     fallback_reason: str,
     validation_errors: list[str] | None = None,
     repair_attempted: bool = False,
-    usage: ResourceUsage | None = None,
+    usage: UsageMetrics | None = None,
     debate_influenced: bool = False,
 ) -> JudgeVerdict:
     """
@@ -86,7 +86,7 @@ def build_deterministic_fallback_verdict(
 
     top = summary.ranked_candidates[0]
     top_candidate = candidates[top.candidate_id]
-    ev_id = top_candidate.verification.evidence_id
+    evidence_ids = [top_candidate.verification.evidence_id] if top_candidate.verification else []
 
     rejected_alts = [
         AlternativeSummary(
@@ -129,7 +129,7 @@ def build_deterministic_fallback_verdict(
             )
         ],
         rejected_alternatives=rejected_alts,
-        evidence_ids=[ev_id],
+        evidence_ids=evidence_ids,
         debate_influenced_outcome=debate_influenced or is_refined,
         debate_influence_summary=(
             "Winning candidate originated from debate-driven refinement."
@@ -149,5 +149,5 @@ def build_deterministic_fallback_verdict(
         selection_policy_used="deterministic_fallback",
         validation_errors=validation_errors or [],
         repair_attempted=repair_attempted,
-        judge_usage=usage or ResourceUsage(),
+        judge_usage=usage or UsageMetrics(),
     )

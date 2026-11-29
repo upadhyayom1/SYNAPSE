@@ -13,6 +13,7 @@ from app.orchestration.ports import (
     EventSink,
     JudgeModelPort,
     NavigationPort,
+    RecordingNavigationPort,
 )
 from app.orchestration.reducers import (
     make_unique_list_reducer,
@@ -24,32 +25,29 @@ from app.orchestration.reducers import (
     merge_staged_results,
     merge_string_set,
 )
-from app.schemas.agent import (
-    AgentConfig,
-    AgentProposal,
-    Argument,
-    ChallengeRecord,
-    DebatePhase,
-    RefinementRequest,
-    RoundRequest,
-    ToolExecutionRecord,
-)
+from app.schemas.agent import AgentConfig
 from app.schemas.common import utc_now
-from app.schemas.debate import (
+from app.schemas.debate import AgentProposal, RoundRequest
+from app.schemas.evidence import EvidenceRecord
+from app.schemas.judge import JudgeVerdict
+from app.schemas.navigation import PathResultAdapter
+from app.schemas.orchestration import (
     AgentFailureRecord,
     BudgetLedger,
+    ChallengeRecord,
     DebateConfig,
     DebateResult,
     DebateRound,
     DebateState,
-    ExecutionStatus,
+    DebateStatus,
     ExperimentMode,
     HumanInterventionRecord,
+    OrchestrationPhase,
+    RecordedArgument,
+    RefinementRequest,
     StopReason,
 )
-from app.schemas.evidence import EvidenceRecord
-from app.schemas.judge import JudgeVerdict
-from app.schemas.navigation import PathResult
+from app.schemas.trace import ToolCallRecord
 
 
 class DebateGraphState(TypedDict):
@@ -113,6 +111,7 @@ class GraphRuntimeContext:
     control: ControlPort
     judge_model: JudgeModelPort | None = None
     navigation_port: NavigationPort | None = None
+    navigation_recorder: RecordingNavigationPort | None = None
     concurrency_semaphore: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(4))
     deadline_dt: datetime = field(default_factory=utc_now)
 
@@ -140,12 +139,12 @@ def build_initial_graph_state(
     return {
         "session_id": config.session_id,
         "attempt": config.attempt,
-        "environment_revision": config.environment.revision,
+        "environment_revision": config.environment_summary.environment_revision,
         "config": config.model_dump(mode="json"),
         "agent_order": [a.agent_id for a in config.agents],
-        "phase": DebatePhase.INITIALIZE.value,
+        "phase": OrchestrationPhase.INITIALIZE.value,
         "round": 0,
-        "status": ExecutionStatus.INITIALIZED.value,
+        "status": DebateStatus.INITIALIZED.value,
         "stop_reason": None,
         "started_at": started_at.isoformat(),
         "deadline_at": deadline_at.isoformat(),
@@ -190,21 +189,22 @@ def to_debate_state(state: DebateGraphState) -> DebateState:
         attempt=state["attempt"],
         environment_revision=state["environment_revision"],
         config=config,
-        phase=DebatePhase(state["phase"]),
-        round=state["round"],
-        status=ExecutionStatus(state["status"]),
+        phase=OrchestrationPhase(state["phase"]),
+        round_number=state["round"],
+        status=DebateStatus(state["status"]),
         stop_reason=StopReason(state["stop_reason"]) if state.get("stop_reason") else None,
         initial_proposals={
             k: AgentProposal.model_validate(v)
             for k, v in state.get("initial_proposals", {}).items()
         },
         candidates={
-            k: PathResult.model_validate(v) for k, v in state.get("candidates", {}).items()
+            k: PathResultAdapter.model_validate(v)
+            for k, v in state.get("candidates", {}).items()
         },
         evidence={
             k: EvidenceRecord.model_validate(v) for k, v in state.get("evidence", {}).items()
         },
-        messages=[Argument.model_validate(m) for m in state.get("messages", [])],
+        messages=[RecordedArgument.model_validate(m) for m in state.get("messages", [])],
         challenges={
             k: ChallengeRecord.model_validate(v) for k, v in state.get("challenges", {}).items()
         },
@@ -212,7 +212,7 @@ def to_debate_state(state: DebateGraphState) -> DebateState:
         refinement_requests=[
             RefinementRequest.model_validate(r) for r in state.get("refinement_requests", [])
         ],
-        tool_records=[ToolExecutionRecord.model_validate(t) for t in state.get("tool_records", [])],
+        tool_records=[ToolCallRecord.model_validate(t) for t in state.get("tool_records", [])],
         rounds=[DebateRound.model_validate(r) for r in state.get("rounds", [])],
         budget_ledger=parse_ledger(state),
         failures=[AgentFailureRecord.model_validate(f) for f in state.get("failures", [])],
