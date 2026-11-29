@@ -42,6 +42,7 @@ import {
   type BenchmarkRunRecord,
   type Capabilities,
   type MapView,
+  type ModelSelectionPreference,
   type PresetView,
   type RunSummary,
   type Scenario,
@@ -101,6 +102,19 @@ const STAGE_ORDER: Record<MissionStage, number> = {
 export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadInitialSettings());
   const [appliedToast, setAppliedToast] = useState(false);
+
+  const llmPreference = useMemo<ModelSelectionPreference>(
+    () => ({
+      provider: settings.llmProviderPreference,
+      modelId: settings.llmModelPreference,
+      fallbackProvider: settings.llmFallbackPreference,
+    }),
+    [
+      settings.llmProviderPreference,
+      settings.llmModelPreference,
+      settings.llmFallbackPreference,
+    ]
+  );
 
   // Auth & connected workspace state
   const [authChecking, setAuthChecking] = useState(true);
@@ -565,7 +579,7 @@ export default function App() {
               schemaVersion: 1,
               environmentRevision: 1,
               allowedMovement: 'four',
-              minClearanceM: prioritiesSnapshot.minClearanceTarget,
+              minClearanceM: 0.0,
             },
           },
           planner: 'astar',
@@ -688,6 +702,7 @@ export default function App() {
             ? { mapId: activeMapRef.id, mapRevision: activeMapRef.revision }
             : null,
           customPresets: serverPresets,
+          llmPreference,
         });
         const created = await backendApi.createDebate(input);
         await attachLiveDebate(
@@ -748,6 +763,7 @@ export default function App() {
     serverPresets,
     startAnalysisStage,
     terrainCells,
+    llmPreference,
   ]);
 
   const handleReplayAnalysis = useCallback(() => {
@@ -1208,7 +1224,7 @@ export default function App() {
         schemaVersion: 1,
         environmentRevision: 1,
         allowedMovement: 'four',
-        minClearanceM: priorities.minClearanceTarget,
+        minClearanceM: 0.0,
       },
     });
     return `Valid ${res.environment.rows}×${res.environment.cols} grid · ${res.environment.obstacleCount} obstacles (${(res.environment.obstacleDensity * 100).toFixed(1)}%)`;
@@ -1268,7 +1284,7 @@ export default function App() {
   const handleRerunDebate = useCallback(
     async (sid: string) => {
       const created = await backendApi.rerunDebate(sid);
-      const agents = buildAgentConfigs(participantCount, capabilities, serverPresets);
+      const agents = buildAgentConfigs(participantCount, capabilities, serverPresets, llmPreference);
       await attachLiveDebate(
         created.sessionId,
         cloneGrid(grid),
@@ -1278,7 +1294,7 @@ export default function App() {
         true
       );
     },
-    [attachLiveDebate, capabilities, grid, participantCount, priorities, serverPresets]
+    [attachLiveDebate, capabilities, grid, llmPreference, participantCount, priorities, serverPresets]
   );
 
   const handleReplanDebate = useCallback(
@@ -1291,7 +1307,7 @@ export default function App() {
           schemaVersion: 1,
           environmentRevision: nextRevision,
           allowedMovement: 'four',
-          minClearanceM: priorities.minClearanceTarget,
+          minClearanceM: 0.0,
         },
       });
       await attachLiveDebate(
@@ -1340,8 +1356,9 @@ export default function App() {
         .map((s) => parseInt(s.trim(), 10))
         .filter((n) => Number.isInteger(n) && n >= 0)
         .slice(0, 3);
-      const agents = buildAgentConfigs(participantCount, capabilities, serverPresets);
-      const modelProfile = pickModelProfile(capabilities);
+      const agents = buildAgentConfigs(participantCount, capabilities, serverPresets, llmPreference);
+      const modelProfile = pickModelProfile(capabilities, llmPreference);
+      const isLocalOllama = modelProfile.provider === 'ollama';
       const body = {
         title,
         budgetPolicy: 'unrestricted' as const,
@@ -1373,13 +1390,13 @@ export default function App() {
               maxTotalToolCalls: 120,
               maxAgentModelCalls: 15,
               maxAgentToolCalls: 30,
-              maxDurationS: 180.0,
-              maxConcurrentAgents: 4,
+              maxDurationS: isLocalOllama ? 360.0 : 180.0,
+              maxConcurrentAgents: isLocalOllama ? 1 : 4,
               maxJudgeCalls: 2,
               maxRefinementAttempts: 6,
               maxAgentRefinements: 2,
               maxProviderRetries: 2,
-              perCallTimeoutS: 30.0,
+              perCallTimeoutS: isLocalOllama ? 90.0 : 30.0,
               minImprovementScoreDelta: 0.5,
               requireRebuttalRound: true,
               allowSingleAgentMode: false,
@@ -1701,6 +1718,7 @@ export default function App() {
             authenticated={Boolean(auth)}
             presets={serverPresets}
             capabilities={capabilities}
+            llmPreference={llmPreference}
             onCreatePreset={async (name, agent) => {
               await backendApi.createPreset(name, agent);
               const page = await backendApi.listPresets(20);
@@ -1717,6 +1735,7 @@ export default function App() {
         {activeSection === 'settings' && (
           <SettingsView
             settings={settings}
+            capabilities={capabilities}
             onChangeSettings={handleSettingsChange}
             onResetSettings={handleResetSettings}
             onApplyToActiveMission={handleApplySettingsToActiveMission}

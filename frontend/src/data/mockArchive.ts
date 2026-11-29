@@ -16,6 +16,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showObstacleHatch: true,
   defaultShowBaseline: false,
   autoAdvanceStages: true,
+  llmProviderPreference: 'auto',
+  llmModelPreference: '',
+  llmFallbackPreference: 'none',
 };
 
 export const SAVED_MISSIONS_STORAGE_KEY = 'robodebate_saved_missions_v1';

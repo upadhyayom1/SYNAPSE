@@ -197,7 +197,12 @@ export function AgentCommandCentre({
       <div className="p-2.5 bg-[#090909] border border-[#3A3026] flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#C8B99F]">
-            PLANNER RUN · {simulation.participantCount ?? 2} ROUTE STRATEGIES · LOCAL DEMO
+            PLANNER RUN · {simulation.participantCount ?? 2} ROUTE STRATEGIES ·{' '}
+            {simulation.mode === 'live_debate'
+              ? 'LIVE AI DEBATE'
+              : simulation.mode === 'server_preview'
+              ? 'SERVER PREVIEW'
+              : 'LOCAL DEMO'}
           </div>
           <div className="text-[11px] font-mono text-[#9C8C76] tabular-nums">
             {isComplete

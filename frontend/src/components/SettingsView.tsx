@@ -1,11 +1,23 @@
 import { useState } from 'react';
-import { Check, KeyRound, LogIn, LogOut, RotateCcw, Shield, Trash2 } from 'lucide-react';
-import type { AppSettings, GridPresetSize } from '../types/simulation';
-import type { AuthResponse, SessionSummary, UsageSummary } from '../api/mappers';
+import { Check, Cpu, KeyRound, LogIn, LogOut, RotateCcw, Shield, Trash2 } from 'lucide-react';
+import type {
+  AppSettings,
+  GridPresetSize,
+  LlmFallbackPreference,
+  LlmProviderPreference,
+} from '../types/simulation';
+import {
+  pickModelProfile,
+  type AuthResponse,
+  type Capabilities,
+  type SessionSummary,
+  type UsageSummary,
+} from '../api/mappers';
 import { GRID_SIZE_DIMENSIONS } from '../engine/presets';
 
 interface SettingsViewProps {
   settings: AppSettings;
+  capabilities?: Capabilities | null;
   onChangeSettings: (next: AppSettings) => void;
   onResetSettings: () => void;
   onApplyToActiveMission: () => void;
@@ -61,6 +73,7 @@ function ToggleRow({
 
 export function SettingsView({
   settings,
+  capabilities,
   onChangeSettings,
   onResetSettings,
   onApplyToActiveMission,
@@ -337,6 +350,175 @@ export function SettingsView({
                   onChange={(v) => update('defaultShowBaseline', v)}
                 />
               </div>
+            </div>
+          </section>
+
+          {/* Panel 3B: LLM Provider & Local Model Selection */}
+          <section className="bg-[#191715] border border-[#3A3026] lg:col-span-2">
+            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-[#F7B955]" aria-hidden="true" />
+                <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
+                  LLM Provider &amp; Model Engine
+                </h2>
+              </div>
+              <span className="text-[10px] font-mono text-[#9C8C76] uppercase tracking-[0.08em]">
+                {(() => {
+                  const active = pickModelProfile(capabilities, {
+                    provider: settings.llmProviderPreference,
+                    modelId: settings.llmModelPreference,
+                    fallbackProvider: settings.llmFallbackPreference,
+                  });
+                  return `ACTIVE: ${active.provider.toUpperCase()} · ${active.modelId}${
+                    active.fallbackProvider ? ` · FALLBACK: ${active.fallbackProvider.toUpperCase()}` : ''
+                  }`;
+                })()}
+              </span>
+            </div>
+
+            <div className="p-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {(
+                  [
+                    {
+                      id: 'auto' as LlmProviderPreference,
+                      title: 'Auto (Server Default)',
+                      sub: 'Uses the server primary provider (Groq) or next ready option',
+                    },
+                    {
+                      id: 'ollama' as LlmProviderPreference,
+                      title: 'Local Ollama',
+                      sub: 'Zero rate limits · Gemma 4 / local host LLM',
+                    },
+                    {
+                      id: 'groq' as LlmProviderPreference,
+                      title: 'Groq Cloud',
+                      sub: 'Fast cloud inference (requires GROQ_API_KEY)',
+                    },
+                    {
+                      id: 'gemini' as LlmProviderPreference,
+                      title: 'Google Gemini',
+                      sub: 'Gemini Flash cloud API (requires GEMINI_API_KEY)',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const selected = settings.llmProviderPreference === opt.id;
+                  const matchingModels = (capabilities?.models ?? []).filter((m) =>
+                    opt.id === 'auto' ? m.configured : m.provider === opt.id
+                  );
+                  const ready = matchingModels.some((m) => m.configured);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        const firstForProv = (capabilities?.models ?? []).find(
+                          (m) => m.provider === opt.id
+                        );
+                        onChangeSettings({
+                          ...settings,
+                          llmProviderPreference: opt.id,
+                          llmModelPreference:
+                            opt.id === 'auto'
+                              ? ''
+                              : firstForProv?.modelId ??
+                                (opt.id === 'ollama'
+                                  ? 'gemma4:12b-mlx'
+                                  : opt.id === 'groq'
+                                    ? 'openai/gpt-oss-120b'
+                                    : 'gemini-2.5-flash'),
+                        });
+                      }}
+                      className={`p-3 border rounded-[2px] text-left cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[#29241F] border-[#F7B955] text-[#F5EBD8]'
+                          : 'bg-[#090909] border-[#3A3026] text-[#C8B99F] hover:border-[#806B50]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12px] font-semibold text-[#F5EBD8]">
+                          {opt.title}
+                        </span>
+                        <span
+                          className={`text-[9px] font-mono uppercase px-1.5 py-0.5 border ${
+                            ready
+                              ? 'border-[#7AD7A6]/50 text-[#7AD7A6] bg-[#14241C]'
+                              : 'border-[#554633] text-[#9C8C76] bg-[#080706]'
+                          }`}
+                        >
+                          {capabilities
+                            ? ready
+                              ? 'READY'
+                              : opt.id === 'ollama'
+                                ? 'OFFLINE'
+                                : 'NO KEY'
+                            : 'DEFAULT'}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[#9C8C76] mt-1 leading-snug">{opt.sub}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                <label className="block space-y-1">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#C8B99F] block">
+                    Model Tag / ID
+                  </span>
+                  <select
+                    value={settings.llmModelPreference}
+                    onChange={(e) => update('llmModelPreference', e.target.value)}
+                    className="game-input w-full text-[12px]"
+                  >
+                    <option value="">Automatic (match selected provider)</option>
+                    {Array.from(
+                      new Set([
+                        ...(capabilities?.models ?? [])
+                          .filter(
+                            (m) =>
+                              settings.llmProviderPreference === 'auto' ||
+                              m.provider === settings.llmProviderPreference
+                          )
+                          .map((m) => `${m.provider}::${m.modelId}::${m.configured ? 'ready' : 'unavailable'}`),
+                        ...(settings.llmProviderPreference === 'ollama' ||
+                        settings.llmProviderPreference === 'auto'
+                          ? ['ollama::gemma4:12b-mlx::default']
+                          : []),
+                      ])
+                    ).map((entry) => {
+                      const [prov, modId, status] = entry.split('::');
+                      return (
+                        <option key={`${prov}:${modId}`} value={modId}>
+                          {prov} / {modId} ({status})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#C8B99F] block">
+                    Optional Fallback Provider
+                  </span>
+                  <select
+                    value={settings.llmFallbackPreference}
+                    onChange={(e) =>
+                      update('llmFallbackPreference', e.target.value as LlmFallbackPreference)
+                    }
+                    className="game-input w-full text-[12px]"
+                  >
+                    <option value="none">None (Strict single provider)</option>
+                    <option value="auto">Auto (Next ready configured provider)</option>
+                    <option value="ollama">Local Ollama</option>
+                    <option value="groq">Groq Cloud</option>
+                    <option value="gemini">Google Gemini</option>
+                  </select>
+                </label>
+              </div>
+              <p className="text-[11px] text-[#9C8C76]">
+                Local Ollama uses the Gemma 4 model on your machine without cloud TPM limits; you can switch to Groq or Gemini here anytime before launching a debate or benchmark.
+              </p>
             </div>
           </section>
 

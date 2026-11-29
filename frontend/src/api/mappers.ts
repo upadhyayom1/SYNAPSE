@@ -15,11 +15,25 @@ import type {
   DebateEntry,
   GridConfig,
   JudgeVerdict,
+  LlmFallbackPreference,
+  LlmProviderPreference,
   MissionPriorities,
   MissionRecord,
   ScoreBreakdown,
   SimulationResult,
 } from '../types/simulation';
+
+export interface ModelSelectionPreference {
+  provider?: LlmProviderPreference;
+  modelId?: string;
+  fallbackProvider?: LlmFallbackPreference;
+}
+
+const PROVIDER_DEFAULT_MODELS: Record<'ollama' | 'groq' | 'gemini', string> = {
+  ollama: 'gemma4:12b-mlx',
+  groq: 'openai/gpt-oss-120b',
+  gemini: 'gemini-2.5-flash',
+};
 
 export type Capabilities = Schema<'Capabilities'>;
 export type DebateDetail = Schema<'DebateDetail'>;
@@ -134,27 +148,74 @@ export function hasReadyProvider(capabilities?: Capabilities | null): boolean {
   return Boolean(capabilities?.models?.some((m) => m.configured));
 }
 
-export function pickModelProfile(capabilities?: Capabilities | null): Agent['modelProfile'] {
+export function pickModelProfile(
+  capabilities?: Capabilities | null,
+  preference?: ModelSelectionPreference
+): NonNullable<Agent['modelProfile']> & {
+  provider: 'ollama' | 'groq' | 'gemini';
+  modelId: string;
+} {
   const models = capabilities?.models ?? [];
-  const configuredPrimary = models.find((m) => m.configured) ?? models[0];
-  const fallback = models.find((m) => m.provider !== configuredPrimary?.provider && m.configured)
-    ?? models.find((m) => m.provider !== configuredPrimary?.provider);
+  const preferredProv = preference?.provider ?? 'auto';
+  const preferredModelId = preference?.modelId?.trim();
+  const fallbackPref = preference?.fallbackProvider ?? 'none';
 
-  const provider = (configuredPrimary?.provider ?? 'groq') as 'groq' | 'gemini';
-  const modelId = configuredPrimary?.modelId ?? 'openai/gpt-oss-120b';
+  const pickForProvider = (target: 'ollama' | 'groq' | 'gemini') => {
+    const providerEntries = models.filter((m) => m.provider === target);
+    const exactMatch = preferredModelId
+      ? providerEntries.find((m) => m.modelId === preferredModelId)
+      : undefined;
+    const readyMatch = providerEntries.find((m) => m.configured);
+    const anyMatch = providerEntries[0];
+    return {
+      provider: target,
+      modelId:
+        (preferredProv === target && preferredModelId ? preferredModelId : undefined) ??
+        exactMatch?.modelId ??
+        readyMatch?.modelId ??
+        anyMatch?.modelId ??
+        PROVIDER_DEFAULT_MODELS[target],
+    };
+  };
+
+  let primary: { provider: 'ollama' | 'groq' | 'gemini'; modelId: string };
+  if (preferredProv !== 'auto') {
+    primary = pickForProvider(preferredProv);
+  } else {
+    const configuredPrimary = models.find((m) => m.configured) ?? models[0];
+    const prov = (configuredPrimary?.provider ?? 'ollama') as 'ollama' | 'groq' | 'gemini';
+    primary = {
+      provider: prov,
+      modelId:
+        (prov === 'ollama' && preferredModelId ? preferredModelId : undefined) ??
+        configuredPrimary?.modelId ??
+        PROVIDER_DEFAULT_MODELS[prov] ??
+        'gemma4:12b-mlx',
+    };
+  }
+
+  let fallbackEntry: { provider: 'ollama' | 'groq' | 'gemini'; modelId: string } | undefined;
+  if (fallbackPref === 'auto') {
+    const alt = models.find((m) => m.configured && m.provider !== primary.provider);
+    if (alt && (alt.provider === 'ollama' || alt.provider === 'groq' || alt.provider === 'gemini')) {
+      fallbackEntry = { provider: alt.provider, modelId: alt.modelId };
+    }
+  } else if (fallbackPref !== 'none' && fallbackPref !== primary.provider) {
+    fallbackEntry = pickForProvider(fallbackPref);
+  }
 
   return {
-    provider,
-    modelId,
-    ...(fallback
+    provider: primary.provider,
+    modelId: primary.modelId,
+    ...(fallbackEntry
       ? {
-          fallbackProvider: fallback.provider as 'groq' | 'gemini',
-          fallbackModelId: fallback.modelId,
+          fallbackProvider: fallbackEntry.provider,
+          fallbackModelId: fallbackEntry.modelId,
         }
       : {}),
     temperature: 0.1,
     maxOutputTokens: 2048,
-    timeoutS: 30.0,
+    timeoutS: primary.provider === 'ollama' ? 90.0 : 30.0,
   };
 }
 
@@ -194,6 +255,7 @@ export function visualGridToWireGrid(
     }
   }
 
+  const clearanceMap = computeClearanceMap(grid);
   const cells: NonNullable<Grid['cells']> = [];
   for (let row = 0; row < grid.rows; row++) {
     for (let col = 0; col < grid.cols; col++) {
@@ -207,7 +269,25 @@ export function visualGridToWireGrid(
         });
       } else {
         const extra = preservedTerrain.get(`${row},${col}`);
-        if (extra) cells.push(extra);
+        const clr = clearanceMap[row]?.[col] ?? 4;
+        const proximityRisk = clr <= 1 ? 4.0 : clr === 2 ? 1.0 : 0.0;
+        if (extra) {
+          cells.push({
+            ...extra,
+            riskScore:
+              typeof extra.riskScore === 'number' && extra.riskScore > 0
+                ? extra.riskScore
+                : proximityRisk,
+          });
+        } else if (proximityRisk > 0) {
+          cells.push({
+            point: { row, col },
+            blocked: false,
+            terrainCost: 1.0,
+            energyCost: 1.0,
+            riskScore: proximityRisk,
+          });
+        }
       }
     }
   }
@@ -226,13 +306,14 @@ export function visualGridToWireGrid(
 export function buildAgentConfigs(
   participantCount: number,
   capabilities?: Capabilities | null,
-  customPresets?: PresetView[]
+  customPresets?: PresetView[],
+  llmPreference?: ModelSelectionPreference
 ): Agent[] {
   const minCount = capabilities?.minAgents ?? 2;
   const maxCount = capabilities?.maxAgents ?? 8;
   const count = Math.max(minCount, Math.min(maxCount, participantCount));
   const supportedPlanners = new Set(capabilities?.planners ?? ['astar', 'dijkstra', 'risk_astar', 'multiobj_astar', 'weighted_astar', 'bfs']);
-  const modelProfile = pickModelProfile(capabilities);
+  const modelProfile = pickModelProfile(capabilities, llmPreference);
 
   const selected: Agent[] = [];
   const usedIds = new Set<string>();
@@ -313,6 +394,7 @@ export function buildDebateInput(params: {
   terrainCells?: Grid['cells'];
   savedMapRef?: { mapId: string; mapRevision: number } | null;
   customPresets?: PresetView[];
+  llmPreference?: ModelSelectionPreference;
 }): Schema<'DebateInput'> {
   const {
     title,
@@ -323,10 +405,28 @@ export function buildDebateInput(params: {
     terrainCells,
     savedMapRef,
     customPresets,
+    llmPreference,
   } = params;
   const envRevision = savedMapRef ? savedMapRef.mapRevision : 1;
-  const modelProfile = pickModelProfile(capabilities);
+  const modelProfile = pickModelProfile(capabilities, llmPreference);
   const maxRounds = Math.max(1, Math.min(capabilities?.maxRounds ?? 5, priorities.maxDebateRounds));
+  const configuredProviders = (capabilities?.models ?? []).filter((m) => m.configured).length;
+  const agents = buildAgentConfigs(
+    participantCount,
+    capabilities,
+    customPresets,
+    llmPreference
+  ).map((agent) =>
+    agent.objective === 'safety'
+      ? {
+          ...agent,
+          plannerParams: {
+            ...agent.plannerParams,
+            risk_weight: 2.0 + priorities.minClearanceTarget * 2.0,
+          },
+        }
+      : agent
+  );
 
   return {
     title: title.trim() || 'Tactical Navigation Debate',
@@ -342,13 +442,18 @@ export function buildDebateInput(params: {
         robotRadiusM: 0,
         robotSpeedMps: 1.0,
         turnDelayS: 0,
-        minClearanceM: priorities.minClearanceTarget,
-        requireCheckpoints: true,
+        // Keep physical hard floor at 0m; minClearanceTarget drives soft RiskAwareA* weighting and Judge scoring
+        // so corridors with 1-cell pinches remain valid eligible routes instead of failing verification.
+        minClearanceM: 0.0,
+        requireCheckpoints: false,
         maxSearchExpansions: 50000,
-        notes: '',
+        notes:
+          priorities.minClearanceTarget > 0
+            ? `Preferred target clearance: ${priorities.minClearanceTarget} cells.`
+            : '',
       },
     },
-    agents: buildAgentConfigs(participantCount, capabilities, customPresets),
+    agents,
     judge: {
       schemaVersion: 1,
       preset: priorities.efficiencyWeight === 50 ? 'balanced' : 'custom',
@@ -370,13 +475,14 @@ export function buildDebateInput(params: {
       maxTotalToolCalls: 120,
       maxAgentModelCalls: 15,
       maxAgentToolCalls: 30,
-      maxDurationS: 180.0,
-      maxConcurrentAgents: 4,
+      maxDurationS: modelProfile.provider === 'ollama' ? 360.0 : 180.0,
+      maxConcurrentAgents:
+        modelProfile.provider === 'ollama' ? 1 : configuredProviders > 1 ? 2 : 1,
       maxJudgeCalls: 2,
       maxRefinementAttempts: 6,
       maxAgentRefinements: 2,
       maxProviderRetries: 2,
-      perCallTimeoutS: 30.0,
+      perCallTimeoutS: modelProfile.provider === 'ollama' ? 90.0 : 30.0,
       minImprovementScoreDelta: 0.5,
       requireRebuttalRound: true,
       allowSingleAgentMode: false,

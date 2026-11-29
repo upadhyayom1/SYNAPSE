@@ -2,7 +2,12 @@ import { useMemo, useState } from 'react';
 import { ArrowRight, Check, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import type { MissionRecord } from '../types/simulation';
 import type { Agent } from '../api/types';
-import { pickModelProfile, type Capabilities, type PresetView } from '../api/mappers';
+import {
+  pickModelProfile,
+  type Capabilities,
+  type ModelSelectionPreference,
+  type PresetView,
+} from '../api/mappers';
 import { AgentGlyph } from './AgentGlyph';
 
 interface AgentRegistryProps {
@@ -11,6 +16,7 @@ interface AgentRegistryProps {
   authenticated?: boolean;
   presets?: PresetView[];
   capabilities?: Capabilities | null;
+  llmPreference?: ModelSelectionPreference;
   onCreatePreset?: (name: string, agent: Agent) => Promise<void>;
   onDeletePreset?: (id: string) => Promise<void>;
 }
@@ -21,6 +27,7 @@ export function AgentRegistry({
   authenticated = false,
   presets = [],
   capabilities,
+  llmPreference,
   onCreatePreset,
   onDeletePreset,
 }: AgentRegistryProps) {
@@ -501,7 +508,7 @@ export function AgentRegistry({
                           : [presetPlanner],
                         plannerParams: {},
                         roleDescription: presetRoleDesc.trim(),
-                        modelProfile: pickModelProfile(capabilities),
+                        modelProfile: pickModelProfile(capabilities, llmPreference),
                       };
                       await onCreatePreset(presetName.trim(), agent);
                       setPresetName('');

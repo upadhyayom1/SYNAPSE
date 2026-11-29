@@ -28,6 +28,8 @@ services:
         condition: service_healthy
     networks:
       - robodebate_net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     stop_signal: SIGTERM
     stop_grace_period: 15s
     healthcheck:
@@ -98,11 +100,15 @@ services:
       SSE_AUTH_RECHECK_S: ${SSE_AUTH_RECHECK_S:-15}
       LLM_PRIMARY_PROVIDER: ${LLM_PRIMARY_PROVIDER:-groq}
       LLM_PRIMARY_MODEL_ID: ${LLM_PRIMARY_MODEL_ID:-openai/gpt-oss-120b}
-      LLM_FALLBACK_PROVIDER: ${LLM_FALLBACK_PROVIDER:-gemini}
-      LLM_FALLBACK_MODEL_ID: ${LLM_FALLBACK_MODEL_ID:-gemini-2.5-flash}
+      LLM_FALLBACK_PROVIDER: ${LLM_FALLBACK_PROVIDER:-}
+      LLM_FALLBACK_MODEL_ID: ${LLM_FALLBACK_MODEL_ID:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL_ID: ${OLLAMA_MODEL_ID:-gemma4:12b-mlx}
+      GROQ_DEFAULT_MODEL_ID: ${GROQ_DEFAULT_MODEL_ID:-openai/gpt-oss-120b}
+      GEMINI_DEFAULT_MODEL_ID: ${GEMINI_DEFAULT_MODEL_ID:-gemini-2.5-flash}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      LLM_REQUEST_TIMEOUT_S: ${LLM_REQUEST_TIMEOUT_S:-30}
+      LLM_REQUEST_TIMEOUT_S: ${LLM_REQUEST_TIMEOUT_S:-120}
       LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
     volumes:
       - ./backend/app:/app/app
@@ -114,6 +120,8 @@ services:
         condition: service_healthy
     networks:
       - robodebate_net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     stop_signal: SIGTERM
     stop_grace_period: 15s
     healthcheck:
@@ -142,6 +150,8 @@ services:
         condition: service_healthy
     networks:
       - robodebate_net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     stop_signal: SIGTERM
     stop_grace_period: 20s
     healthcheck:

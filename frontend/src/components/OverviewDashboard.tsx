@@ -157,7 +157,14 @@ export function OverviewDashboard({
               </span>
               <span className={providerReady ? 'text-[#7AD7A6]' : 'text-[#F7B955]'}>
                 LLM PROVIDERS:{' '}
-                {capabilities.models.map((m) => `${m.provider}(${m.configured ? 'ready' : 'no key'})`).join(', ')}
+                {capabilities.models
+                  .map(
+                    (m) =>
+                      `${m.provider}/${m.modelId}(${
+                        m.configured ? 'ready' : m.provider === 'ollama' ? 'offline' : 'no key'
+                      })`
+                  )
+                  .join(', ')}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">

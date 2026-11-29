@@ -26,6 +26,9 @@ export type RouteFocus = 'all' | 'efficiency' | 'safety' | 'baseline';
 
 export type GridPresetSize = 'compact' | 'standard' | 'extended' | 'custom';
 
+export type LlmProviderPreference = 'auto' | 'ollama' | 'groq' | 'gemini';
+export type LlmFallbackPreference = 'none' | 'auto' | 'ollama' | 'groq' | 'gemini';
+
 export interface AppSettings {
   defaultGridSize: Exclude<GridPresetSize, 'custom'>;
   defaultEfficiencyWeight: number;
@@ -40,6 +43,9 @@ export interface AppSettings {
   showObstacleHatch: boolean;
   defaultShowBaseline: boolean;
   autoAdvanceStages: boolean;
+  llmProviderPreference: LlmProviderPreference;
+  llmModelPreference: string;
+  llmFallbackPreference: LlmFallbackPreference;
 }
 
 export interface GridConfig {

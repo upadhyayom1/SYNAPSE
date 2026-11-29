@@ -6,6 +6,7 @@ import {
   buildAgentConfigs,
   buildDebateInput,
   buildJudgeWeights,
+  pickModelProfile,
   projectLiveDebateToSimulation,
   visualGridToWireGrid,
   wireGridToVisualGrid,
@@ -161,6 +162,9 @@ test('buildJudgeWeights always sums to 1.0 and buildDebateInput preserves budget
   assert.equal(input.agents.length, 4);
   assert.equal(input.budgets?.maxRounds, 3);
   assert.equal(input.budgets?.requireRebuttalRound, true);
+  assert.equal(input.environment.mission.minClearanceM, 0);
+  const safety = input.agents.find((a) => a.objective === 'safety');
+  assert.equal(safety?.plannerParams?.risk_weight, 4);
 });
 
 test('projectLiveDebateToSimulation projects live candidates and verdict events', () => {
@@ -259,4 +263,39 @@ test('projectLiveDebateToSimulation projects live candidates and verdict events'
   assert.equal(sim.verdict.feasible, true);
   assert.equal(sim.verdict.selectedProposalId, 'cand-eff');
   assert.equal(sim.selectedProposal?.metrics?.distance, 2);
+});
+
+test('pickModelProfile defaults to server primary and supports switching to Ollama or Gemini', () => {
+  const caps = {
+    schemaVersion: 1,
+    models: [
+      { provider: 'groq', modelId: 'openai/gpt-oss-120b', configured: true },
+      { provider: 'ollama', modelId: 'gemma4:12b-mlx', configured: true },
+      { provider: 'gemini', modelId: 'gemini-2.5-flash', configured: false },
+    ],
+    objectives: ['shortest_path', 'safety'] as const,
+    planners: ['astar', 'risk_astar'] as const,
+    workers: { debate: true, benchmark: true },
+    maxAgents: 8,
+    maxRounds: 5,
+    maxActiveDebates: 2,
+    maxActiveBenchmarks: 1,
+    maxGridDimension: 60,
+    features: [],
+  } as any;
+
+  const autoProfile = pickModelProfile(caps);
+  assert.equal(autoProfile.provider, 'groq');
+  assert.equal(autoProfile.modelId, 'openai/gpt-oss-120b');
+  assert.equal(autoProfile.fallbackProvider, undefined);
+
+  const ollamaProfile = pickModelProfile(caps, { provider: 'ollama', fallbackProvider: 'groq' });
+  assert.equal(ollamaProfile.provider, 'ollama');
+  assert.equal(ollamaProfile.modelId, 'gemma4:12b-mlx');
+  assert.equal(ollamaProfile.fallbackProvider, 'groq');
+  assert.equal(ollamaProfile.fallbackModelId, 'openai/gpt-oss-120b');
+
+  const geminiProfile = pickModelProfile(caps, { provider: 'gemini' });
+  assert.equal(geminiProfile.provider, 'gemini');
+  assert.equal(geminiProfile.modelId, 'gemini-2.5-flash');
 });

@@ -766,7 +766,7 @@ export function BenchmarksView({
 
               {!hasReadyProvider(capabilities) && (
                 <div className="text-[11px] font-mono text-[#F7B955]">
-                  Server multi-arm benchmarks require a configured LLM key (GROQ_API_KEY or GEMINI_API_KEY in .env) and an active benchmark worker.
+                  Server multi-arm benchmarks require a running local Ollama instance or configured cloud API key (GROQ_API_KEY / GEMINI_API_KEY) and an active benchmark worker.
                 </div>
               )}
               {benchError && <div className="text-[11px] font-mono text-[#FF8B83]">{benchError}</div>}
