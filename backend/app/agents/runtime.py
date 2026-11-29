@@ -718,7 +718,91 @@ class BoundedAgentRuntime(AgentRuntime):
                     ),
                 )
             if cand.verification is not None and cand.verification.valid and cand.path:
+                if (
+                    cand.parent_candidate_id is None
+                    and request.own_candidates
+                    and cand.candidate_id != request.own_candidates[0].candidate_id
+                ):
+                    cand = cand.model_copy(
+                        update={"parent_candidate_id": request.own_candidates[0].candidate_id}
+                    )
                 refined_cand = cand
+
+        target_candidate_id = draft.target_candidate_id
+        target_agent_id = draft.target_agent_id
+        response_to_id = draft.response_to_message_id
+
+        if request.phase == DebatePhase.ARGUMENT and target_candidate_id is None:
+            if request.own_proposal is not None:
+                target_candidate_id = request.own_proposal.candidate_id
+            elif request.own_candidates:
+                target_candidate_id = request.own_candidates[0].candidate_id
+
+        if request.phase == DebatePhase.CHALLENGE:
+            if target_candidate_id is not None and (
+                ctx.get_visible_candidate(target_candidate_id) is None
+            ):
+                return self._build_result(
+                    request=request,
+                    ctx=ctx,
+                    status=ExecutionStatus.INVALID_OUTPUT,
+                    started_at=started_at,
+                    started_perf=started_perf,
+                    tool_calls=tool_records,
+                    usage=usage,
+                    error=SafeAgentError(
+                        code="UNKNOWN_TARGET_CANDIDATE",
+                        message=(
+                            f"Challenge targeted unknown candidateId '{target_candidate_id}'."
+                        ),
+                        phase=request.phase,
+                    ),
+                )
+            if (
+                target_agent_id is not None
+                and target_agent_id != ctx.agent_id
+                and target_agent_id not in ctx.known_public_proposals
+            ):
+                return self._build_result(
+                    request=request,
+                    ctx=ctx,
+                    status=ExecutionStatus.INVALID_OUTPUT,
+                    started_at=started_at,
+                    started_perf=started_perf,
+                    tool_calls=tool_records,
+                    usage=usage,
+                    error=SafeAgentError(
+                        code="UNKNOWN_TARGET_AGENT",
+                        message=f"Challenge targeted unknown agentId '{target_agent_id}'.",
+                        phase=request.phase,
+                    ),
+                )
+
+        if request.phase == DebatePhase.REBUTTAL and request.incoming_challenges:
+            incoming_ids = {c.message_id: c for c in request.incoming_challenges}
+            if response_to_id is not None:
+                if response_to_id not in incoming_ids:
+                    return self._build_result(
+                        request=request,
+                        ctx=ctx,
+                        status=ExecutionStatus.INVALID_OUTPUT,
+                        started_at=started_at,
+                        started_perf=started_perf,
+                        tool_calls=tool_records,
+                        usage=usage,
+                        error=SafeAgentError(
+                            code="INVALID_REBUTTAL_TARGET",
+                            message=(
+                                f"Rebuttal responseToMessageId '{response_to_id}' does not "
+                                "match any incoming challenge."
+                            ),
+                            phase=request.phase,
+                        ),
+                    )
+            elif len(request.incoming_challenges) == 1:
+                only = request.incoming_challenges[0]
+                response_to_id = only.message_id
+                target_agent_id = target_agent_id or only.speaker_id
 
         argument = Argument(
             session_id=request.session_id,
@@ -727,9 +811,9 @@ class BoundedAgentRuntime(AgentRuntime):
             speaker_id=ctx.agent_id,
             speaker_name=ctx.agent_name,
             argument_type=draft.argument_type,
-            target_agent_id=draft.target_agent_id,
-            target_candidate_id=draft.target_candidate_id,
-            response_to_message_id=draft.response_to_message_id,
+            target_agent_id=target_agent_id,
+            target_candidate_id=target_candidate_id,
+            response_to_message_id=response_to_id,
             summary=draft.summary,
             claims=draft.claims,
             evidence_ids=list(dict.fromkeys(draft.evidence_ids)),
