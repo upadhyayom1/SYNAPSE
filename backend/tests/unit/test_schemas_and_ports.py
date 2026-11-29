@@ -58,6 +58,7 @@ def test_settings_llm_defaults_and_empty_secrets_normalized() -> None:
     assert settings.llm_fallback_model_id is None
     assert settings.llm_primary_provider == "groq"
     assert settings.llm_primary_model_id == "openai/gpt-oss-120b"
+    assert settings.has_ollama_configured is True
 
 
 def test_robo_base_model_camelcase_wire_roundtrip() -> None:

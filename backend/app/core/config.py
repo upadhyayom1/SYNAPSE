@@ -83,14 +83,18 @@ class Settings(BaseSettings):
     sse_heartbeat_s: int = Field(default=15, ge=1)
     sse_auth_recheck_s: int = Field(default=15, ge=1)
 
-    # LLM Provider settings (backend-only secrets; optional so fake-model tests run without keys)
+    # LLM Provider settings (local Ollama default; Groq and Gemini selectable options)
+    ollama_base_url: str = Field(default="http://127.0.0.1:11434")
+    ollama_model_id: str = Field(default="gemma4:12b-mlx", min_length=1)
+    groq_default_model_id: str = Field(default="openai/gpt-oss-120b", min_length=1)
+    gemini_default_model_id: str = Field(default="gemini-2.5-flash", min_length=1)
     groq_api_key: SecretStr | None = Field(default=None)
     gemini_api_key: SecretStr | None = Field(default=None)
-    llm_primary_provider: Literal["groq", "gemini", "fake"] = "groq"
+    llm_primary_provider: Literal["ollama", "groq", "gemini", "fake"] = "groq"
     llm_primary_model_id: str = Field(default="openai/gpt-oss-120b", min_length=1)
-    llm_fallback_provider: Literal["groq", "gemini"] | None = "gemini"
-    llm_fallback_model_id: str | None = Field(default="gemini-2.5-flash")
-    llm_request_timeout_s: float = Field(default=30.0, gt=0.0, le=300.0)
+    llm_fallback_provider: Literal["ollama", "groq", "gemini"] | None = None
+    llm_fallback_model_id: str | None = Field(default=None)
+    llm_request_timeout_s: float = Field(default=120.0, gt=0.0, le=300.0)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
 
     # Bounded agent runtime & server-enforced debate limits
@@ -161,6 +165,21 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("ollama_base_url", mode="before")
+    @classmethod
+    def _normalize_ollama_base_url(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            raw = value.strip().rstrip("/")
+            if raw and not raw.startswith(("http://", "https://")):
+                raise ValueError("OLLAMA_BASE_URL must use http:// or https://.")
+            return raw
+        return value
+
+    @property
+    def has_ollama_configured(self) -> bool:
+        """Return True when a local/remote Ollama base URL is configured."""
+        return bool(self.ollama_base_url.strip())
 
     @property
     def has_groq_credentials(self) -> bool:

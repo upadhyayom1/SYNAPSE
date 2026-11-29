@@ -238,7 +238,7 @@ async def test_opt_in_real_groq_proposal_smoke() -> None:
         default_planner=PlannerType.ASTAR,
         model_profile=ModelProfile(
             provider="groq",
-            model_id=settings.llm_primary_model_id,
+            model_id=settings.groq_default_model_id,
             max_output_tokens=700,
         ),
     )

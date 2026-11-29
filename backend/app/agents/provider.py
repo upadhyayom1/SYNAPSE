@@ -37,6 +37,12 @@ def sanitize_error_text(raw: str) -> str:
     return cleaned[:400]
 
 
+_RETRY_AFTER_TEXT_RE = re.compile(
+    r"try again in\s+([0-9]+(?:\.[0-9]+)?)\s*(ms|s)\b",
+    re.IGNORECASE,
+)
+
+
 class ProviderError(Exception):
     """Sanitized, classified error raised by LLMProviderClient."""
 
@@ -50,6 +56,7 @@ class ProviderError(Exception):
         retryable: bool = False,
         is_auth_error: bool = False,
         status_code: int | None = None,
+        retry_after_s: float | None = None,
     ) -> None:
         safe_msg = sanitize_error_text(message)
         super().__init__(safe_msg)
@@ -60,6 +67,7 @@ class ProviderError(Exception):
         self.retryable = retryable
         self.is_auth_error = is_auth_error
         self.status_code = status_code
+        self.retry_after_s = retry_after_s
 
 
 class StructuredOutputParseError(Exception):
@@ -97,6 +105,26 @@ def _extract_status_code(exc: BaseException) -> int | None:
     resp_status = getattr(response, "status_code", None)
     if isinstance(resp_status, int):
         return resp_status
+    return None
+
+
+def _extract_retry_after_s(exc: BaseException, raw_msg: str) -> float | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is not None and hasattr(headers, "get"):
+        header_val = headers.get("retry-after") or headers.get("Retry-After")
+        if header_val is not None:
+            try:
+                parsed = float(str(header_val).strip())
+                return max(0.0, min(30.0, parsed))
+            except ValueError:
+                pass
+    match = _RETRY_AFTER_TEXT_RE.search(raw_msg)
+    if match:
+        value = float(match.group(1))
+        if match.group(2).lower() == "ms":
+            value /= 1000.0
+        return max(0.5, min(30.0, value))
     return None
 
 
@@ -148,12 +176,24 @@ def classify_provider_error(
             model_id=model_id,
             retryable=True,
             status_code=status_code,
+            retry_after_s=_extract_retry_after_s(exc, raw_msg),
         )
 
     if status_code in (400, 404, 422) or "badrequest" in exc_name:
+        is_tool_use_glitch = status_code == 400 and "tool_use_failed" in raw_msg.lower()
         return ProviderError(
-            code="PROVIDER_BAD_REQUEST",
+            code="PROVIDER_TOOL_USE_FAILED" if is_tool_use_glitch else "PROVIDER_BAD_REQUEST",
             message=f"Provider '{provider}' rejected request: {raw_msg}",
+            provider=provider,
+            model_id=model_id,
+            retryable=is_tool_use_glitch,
+            status_code=status_code,
+        )
+
+    if status_code == 501:
+        return ProviderError(
+            code="PROVIDER_UNSUPPORTED_FEATURE",
+            message=f"Provider '{provider}' does not support requested mode: {raw_msg}",
             provider=provider,
             model_id=model_id,
             retryable=False,
@@ -162,7 +202,7 @@ def classify_provider_error(
 
     if (
         (status_code is not None and status_code >= 500)
-        or "connection" in exc_name
+        or "connect" in exc_name
         or "timeout" in exc_name
         or "unavailable" in exc_name
         or isinstance(exc, OSError)
@@ -528,6 +568,13 @@ class LLMProviderClient:
                 if attempts > self._max_retries:
                     break
                 delay = self._base_backoff_s * (2 ** (attempts - 1))
+                if classified.code == "PROVIDER_RATE_LIMIT":
+                    if self._base_backoff_s >= 0.1:
+                        hint = classified.retry_after_s
+                        target = (hint + 0.5) if hint is not None else min(16.0, 4.0 * attempts)
+                        delay = max(delay, min(25.0, target))
+                    else:
+                        delay = max(delay, min(0.05, self._base_backoff_s * 4 * attempts))
                 jitter = random.uniform(0.0, delay * 0.25)
                 sleep_for = delay + jitter
                 if deadline_utc is not None:
@@ -654,7 +701,30 @@ class LLMProviderClient:
         msg_list = list(messages)
 
         def _call(model: BaseChatModel) -> Any:
-            runnable = model.with_structured_output(schema)
+            model_cls = model.__class__.__name__
+            if model_cls == "ChatOllama":
+                # Ollama MLX runner (e.g. gemma4:12b-mlx) rejects `format` structured output
+                # with HTTP 501, and tool-mode structured output after ToolMessages returns
+                # text; invoke directly and parse JSON via parse_json_into_schema below.
+                call_msgs = list(msg_list)
+                last_txt = str(getattr(call_msgs[-1], "content", "") if call_msgs else "")
+                if "json" not in last_txt.lower():
+                    from langchain_core.messages import HumanMessage
+
+                    keys_hint = json.dumps(list(schema.model_fields.keys()))
+                    call_msgs.append(
+                        HumanMessage(
+                            content=(
+                                f"Respond ONLY with a single valid JSON object matching "
+                                f"{schema.__name__} with keys {keys_hint}."
+                            )
+                        )
+                    )
+                return model.ainvoke(call_msgs)
+            if model_cls == "ChatGroq":
+                runnable = model.with_structured_output(schema, method="json_mode")
+            else:
+                runnable = model.with_structured_output(schema)
             return runnable.ainvoke(msg_list)
 
         res, prov, mod, fb_used, fb_reason, attempts, latency_ms = await self._run_with_fallback(
@@ -713,6 +783,30 @@ class LLMProviderFactory:
     ) -> BaseChatModel:
         if provider == "fake":
             return FakeChatModel(model_name=model_id)
+
+        if provider == "ollama":
+            if not self._settings.has_ollama_configured:
+                raise ProviderError(
+                    code="PROVIDER_NOT_CONFIGURED",
+                    message="OLLAMA_BASE_URL is not configured.",
+                    provider="ollama",
+                    model_id=model_id,
+                    retryable=False,
+                )
+            from langchain_ollama import ChatOllama
+
+            ollama_kwargs: dict[str, Any] = {
+                "model": model_id,
+                "base_url": self._settings.ollama_base_url,
+                "temperature": profile.temperature,
+                "num_predict": profile.max_output_tokens,
+                "reasoning": False,
+                "async_client_kwargs": {"timeout": profile.timeout_s},
+                "sync_client_kwargs": {"timeout": profile.timeout_s},
+            }
+            if profile.seed is not None:
+                ollama_kwargs["seed"] = profile.seed
+            return ChatOllama(**ollama_kwargs)
 
         if provider == "groq":
             if not self._settings.has_groq_credentials:

@@ -18,7 +18,8 @@ from .common import (
     SchemaVersion,
 )
 
-ProviderName = Literal["groq", "gemini", "fake"]
+ProviderName = Literal["ollama", "groq", "gemini", "fake"]
+FallbackProviderName = Literal["ollama", "groq", "gemini"]
 
 
 class ModelProfile(RoboBaseModel):
@@ -26,8 +27,8 @@ class ModelProfile(RoboBaseModel):
 
     provider: ProviderName = "groq"
     model_id: str = Field(default="openai/gpt-oss-120b", min_length=1, max_length=128)
-    fallback_provider: Literal["groq", "gemini"] | None = "gemini"
-    fallback_model_id: str | None = Field(default="gemini-2.5-flash", max_length=128)
+    fallback_provider: FallbackProviderName | None = None
+    fallback_model_id: str | None = Field(default=None, max_length=128)
     temperature: FiniteFloat = Field(default=0.1, ge=0.0, le=1.5)
     seed: int | None = Field(default=None, ge=0)
     max_output_tokens: int = Field(default=2048, ge=64, le=32768)

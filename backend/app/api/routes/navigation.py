@@ -22,7 +22,7 @@ from app.schemas.navigation import (
     VerificationResultAdapter,
 )
 from app.services.runs import EnvironmentInput, resolve_environment
-from app.workers.engine import configured_models, ready_provider
+from app.workers.engine import configured_models, probe_ollama_models, ready_provider
 
 router = APIRouter(tags=["Navigation"])
 
@@ -119,15 +119,43 @@ async def capabilities(owner: Owner, cache: Cache, settings: Config) -> Capabili
     store = LiveStore(cache, settings)
     kinds = ("debate", "benchmark")
     health = await cache.mget(*(store.health(kind) for kind in kinds))
+    ollama_online, ollama_tags = await probe_ollama_models(settings)
+
+    catalog: list[tuple[str, str, bool]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def _add(provider: str, model_id: str, configured: bool) -> None:
+        key = (provider, model_id)
+        if provider == "fake" or key in seen:
+            return
+        seen.add(key)
+        catalog.append((provider, model_id, configured))
+
+    def _is_ready(provider: str, model_id: str) -> bool:
+        if provider == "ollama":
+            return ollama_online and (not ollama_tags or model_id in ollama_tags)
+        return ready_provider(settings, provider)
+
+    primary = (settings.llm_primary_provider, settings.llm_primary_model_id)
+    _add(primary[0], primary[1], _is_ready(primary[0], primary[1]))
+    if settings.llm_fallback_provider and settings.llm_fallback_model_id:
+        _add(
+            settings.llm_fallback_provider,
+            settings.llm_fallback_model_id,
+            _is_ready(settings.llm_fallback_provider, settings.llm_fallback_model_id),
+        )
+    for tag in ollama_tags:
+        _add("ollama", tag, ollama_online)
+    for provider, model in configured_models(settings):
+        _add(provider, model, _is_ready(provider, model))
+
     return Capabilities(
         judge_presets={preset: JudgeWeights.for_preset(preset) for preset in MissionPreset},
         navigation_features=["pointRobot", "fourWay", "eightWay", "weightedTerrain"],
         min_agents=settings.min_agents,
         models=[
-            ModelCapability(
-                provider=provider, model_id=model, configured=ready_provider(settings, provider)
-            )
-            for provider, model in configured_models(settings)
+            ModelCapability(provider=provider, model_id=model, configured=configured)
+            for provider, model, configured in catalog
         ],
         objectives=list(list_objectives()),
         planners=[

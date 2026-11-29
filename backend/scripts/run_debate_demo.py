@@ -163,9 +163,17 @@ async def _run_real_m1_m3(args: argparse.Namespace) -> int:
     )
     env_summary = await nav.get_environment_summary(args.session_id, env.version)
 
-    settings = Settings(_env_file=None)
+    settings = Settings() if args.live_llm else Settings(_env_file=None)
+    live_provider = (
+        settings.llm_primary_provider if settings.llm_primary_provider != "fake" else "ollama"
+    )
     model_profile = (
-        ModelProfile(provider="groq", model_id=settings.llm_primary_model_id)
+        ModelProfile(
+            provider=live_provider,
+            model_id=settings.llm_primary_model_id,
+            fallback_provider=settings.llm_fallback_provider,
+            fallback_model_id=settings.llm_fallback_model_id,
+        )
         if args.live_llm
         else ModelProfile(provider="fake", model_id="scripted-demo-v1")
     )

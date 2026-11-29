@@ -221,3 +221,59 @@ def test_factory_builds_real_groq_and_gemini_without_network_and_fails_missing_k
     )
     assert client._primary_provider == "groq"
     assert client._fallback_provider == "gemini"
+
+
+def test_classify_provider_error_extracts_retry_after_and_tool_use_glitch() -> None:
+    """Rate limit hints parse Retry-After / body timings and tool_use_failed is retryable."""
+    from types import SimpleNamespace
+
+    from app.agents.provider import classify_provider_error
+
+    hdr_exc = _FakeHttpError("Rate limit", status_code=429)
+    hdr_exc.response = SimpleNamespace(status_code=429, headers={"Retry-After": "4.5"})  # type: ignore[attr-defined]
+    classified_hdr = classify_provider_error(hdr_exc, provider="groq", model_id="m")
+    assert classified_hdr.code == "PROVIDER_RATE_LIMIT"
+    assert classified_hdr.retryable is True
+    assert classified_hdr.retry_after_s == 4.5
+
+    msg_exc = _FakeHttpError("Rate limit reached. Please try again in 750ms.", status_code=429)
+    classified_msg = classify_provider_error(msg_exc, provider="groq", model_id="m")
+    assert classified_msg.retry_after_s == 0.75
+
+    tool_exc = _FakeHttpError("tool_use_failed: attempted to call tool 'json'", status_code=400)
+    classified_tool = classify_provider_error(tool_exc, provider="groq", model_id="m")
+    assert classified_tool.code == "PROVIDER_TOOL_USE_FAILED"
+    assert classified_tool.retryable is True
+
+    unimpl_exc = _FakeHttpError("structured output is unavailable", status_code=501)
+    classified_501 = classify_provider_error(
+        unimpl_exc, provider="ollama", model_id="gemma4:12b-mlx"
+    )
+    assert classified_501.code == "PROVIDER_UNSUPPORTED_FEATURE"
+    assert classified_501.retryable is False
+
+
+def test_factory_builds_local_ollama_client_and_fails_when_unconfigured() -> None:
+    """Factory builds ChatOllama with local defaults while keeping groq/gemini options."""
+    ollama_factory = LLMProviderFactory(
+        _settings(
+            ollama_base_url="http://127.0.0.1:11434/",
+            llm_primary_provider="ollama",
+            llm_primary_model_id="gemma4:12b-mlx",
+        )
+    )
+    client = ollama_factory.build_client(
+        ModelProfile(
+            provider="ollama",
+            model_id="gemma4:12b-mlx",
+            fallback_provider=None,
+            fallback_model_id=None,
+        )
+    )
+    assert client._primary_provider == "ollama"
+    assert client._primary_model_id == "gemma4:12b-mlx"
+    assert client._primary_model.__class__.__name__ == "ChatOllama"
+
+    disabled_factory = LLMProviderFactory(_settings(ollama_base_url=""))
+    with pytest.raises(ProviderError, match="OLLAMA_BASE_URL"):
+        disabled_factory.build_client(ModelProfile(provider="ollama", model_id="gemma4:12b-mlx"))

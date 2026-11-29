@@ -24,12 +24,55 @@ def configured_models(settings):
     models = [(settings.llm_primary_provider, settings.llm_primary_model_id)]
     if settings.llm_fallback_provider and settings.llm_fallback_model_id:
         models.append((settings.llm_fallback_provider, settings.llm_fallback_model_id))
+    models.extend(
+        [
+            ("ollama", settings.ollama_model_id),
+            ("groq", settings.groq_default_model_id),
+            ("gemini", settings.gemini_default_model_id),
+        ]
+    )
     return [(provider, model) for provider, model in dict.fromkeys(models) if provider != "fake"]
 
 
 def ready_provider(settings, provider):
-    return {"groq": settings.has_groq_credentials, "gemini": settings.has_gemini_credentials}.get(
-        provider, False
+    return {
+        "ollama": settings.has_ollama_configured,
+        "groq": settings.has_groq_credentials,
+        "gemini": settings.has_gemini_credentials,
+    }.get(provider, False)
+
+
+async def probe_ollama_models(settings) -> tuple[bool, list[str]]:
+    """Probe the configured Ollama endpoint briefly for connectivity and local model tags."""
+    if not settings.has_ollama_configured or settings.llm_primary_provider == "fake":
+        return False, []
+    import httpx
+
+    url = f"{settings.ollama_base_url}/api/tags"
+    try:
+        async with httpx.AsyncClient(timeout=0.5) as client:
+            resp = await client.get(url)
+        if resp.status_code != 200:
+            return False, []
+        data = resp.json()
+        names = [
+            str(item.get("name", "")).strip()
+            for item in data.get("models", [])
+            if isinstance(item, dict) and str(item.get("name", "")).strip()
+        ]
+        return True, list(dict.fromkeys(names))
+    except Exception:
+        return False, []
+
+
+def _profile_model_allowed(provider: str | None, model_id: str | None, allowed, settings) -> bool:
+    if (provider, model_id) in allowed:
+        return True
+    return bool(
+        provider == "ollama"
+        and settings.has_ollama_configured
+        and isinstance(model_id, str)
+        and model_id.strip()
     )
 
 
@@ -37,8 +80,11 @@ def validate_profile(profile, settings):
     allowed = configured_models(settings)
     fallback = (profile.fallback_provider, profile.fallback_model_id)
     if (
-        (profile.provider, profile.model_id) not in allowed
-        or (fallback != (None, None) and fallback not in allowed)
+        not _profile_model_allowed(profile.provider, profile.model_id, allowed, settings)
+        or (
+            fallback != (None, None)
+            and not _profile_model_allowed(fallback[0], fallback[1], allowed, settings)
+        )
         or profile.timeout_s > settings.llm_request_timeout_s
         or profile.max_output_tokens > min(8192, settings.agent_max_tokens)
     ):
@@ -194,12 +240,13 @@ class ProductionEngine:
         self.factory = LLMProviderFactory(settings)
         self.judge = ConfiguredJudge(self.factory)
 
-    def runtime(self, nav, sink):
+    def runtime(self, nav, sink, *, concurrency_limit: int | None = None):
         return BoundedAgentRuntime(
             navigation=nav,
             settings=self.settings,
             provider_factory=self.factory,
             tool_registry=PublishingToolRegistry(sink),
+            concurrency_limit=concurrency_limit,
         )
 
     def check_profiles(self, agents, judge):
@@ -224,7 +271,14 @@ class ProductionEngine:
         )
         kwargs = {
             "config": config,
-            "runtime": self.runtime(nav, sink),
+            "runtime": self.runtime(
+                nav,
+                sink,
+                concurrency_limit=min(
+                    config.budgets.max_concurrent_agents,
+                    self.settings.agent_max_concurrency,
+                ),
+            ),
             "event_sink": sink,
             "control": control,
             "judge_model": self.judge,
