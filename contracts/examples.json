@@ -1,0 +1,191 @@
+{
+  "createDebate": {
+    "agents": [
+      {
+        "agentId": "agent_efficiency",
+        "allowedPlanners": [
+          "astar",
+          "dijkstra",
+          "weighted_astar"
+        ],
+        "color": "#06b6d4",
+        "defaultPlanner": "astar",
+        "modelProfile": {
+          "fallbackModelId": "gemini-2.5-flash",
+          "fallbackProvider": "gemini",
+          "maxOutputTokens": 2048,
+          "modelId": "openai/gpt-oss-120b",
+          "provider": "groq",
+          "temperature": 0.1,
+          "timeoutS": 30.0
+        },
+        "name": "Efficiency Agent",
+        "objective": "shortest_path",
+        "objectiveParams": {},
+        "plannerParams": {},
+        "roleDescription": "",
+        "schemaVersion": 1
+      },
+      {
+        "agentId": "agent_safety",
+        "allowedPlanners": [
+          "risk_astar",
+          "multiobj_astar",
+          "dijkstra"
+        ],
+        "color": "#10b981",
+        "defaultPlanner": "risk_astar",
+        "modelProfile": {
+          "fallbackModelId": "gemini-2.5-flash",
+          "fallbackProvider": "gemini",
+          "maxOutputTokens": 2048,
+          "modelId": "openai/gpt-oss-120b",
+          "provider": "groq",
+          "temperature": 0.1,
+          "timeoutS": 30.0
+        },
+        "name": "Safety Agent",
+        "objective": "safety",
+        "objectiveParams": {},
+        "plannerParams": {},
+        "roleDescription": "",
+        "schemaVersion": 1
+      }
+    ],
+    "budgets": {
+      "allowSingleAgentMode": false,
+      "maxAgentModelCalls": 15,
+      "maxAgentRefinements": 2,
+      "maxAgentToolCalls": 30,
+      "maxAgents": 8,
+      "maxConcurrentAgents": 4,
+      "maxDurationS": 180.0,
+      "maxJudgeCalls": 2,
+      "maxProviderRetries": 2,
+      "maxRefinementAttempts": 6,
+      "maxRounds": 3,
+      "maxTotalModelCalls": 60,
+      "maxTotalToolCalls": 120,
+      "minAgents": 2,
+      "minImprovementScoreDelta": 0.5,
+      "perCallTimeoutS": 30.0,
+      "requireRebuttalRound": true
+    },
+    "environment": {
+      "grid": {
+        "cellSizeM": 1.0,
+        "cells": [
+          {
+            "blocked": true,
+            "energyCost": 1.0,
+            "point": {
+              "col": 4,
+              "row": 2
+            },
+            "riskScore": 0.0,
+            "terrainCost": 1.0
+          },
+          {
+            "blocked": true,
+            "energyCost": 1.0,
+            "point": {
+              "col": 4,
+              "row": 3
+            },
+            "riskScore": 0.0,
+            "terrainCost": 1.0
+          },
+          {
+            "blocked": true,
+            "energyCost": 1.0,
+            "point": {
+              "col": 4,
+              "row": 4
+            },
+            "riskScore": 0.0,
+            "terrainCost": 1.0
+          }
+        ],
+        "cols": 9,
+        "goal": {
+          "col": 8,
+          "row": 3
+        },
+        "movementMode": "four",
+        "rows": 7,
+        "start": {
+          "col": 0,
+          "row": 3
+        }
+      },
+      "mission": {
+        "allowedMovement": "four",
+        "environmentRevision": 1,
+        "maxSearchExpansions": 50000,
+        "minClearanceM": 0.0,
+        "missionProfile": "standard",
+        "notes": "",
+        "requireCheckpoints": true,
+        "robotRadiusM": 0.0,
+        "robotSpeedMps": 1.0,
+        "schemaVersion": 1,
+        "turnDelayS": 0.0
+      }
+    },
+    "judge": {
+      "allowReadOnlyVerification": false,
+      "anchors": {},
+      "criteriaVersion": "1.0.0",
+      "maxJudgeCalls": 2,
+      "modelProfile": {
+        "fallbackModelId": "gemini-2.5-flash",
+        "fallbackProvider": "gemini",
+        "maxOutputTokens": 2048,
+        "modelId": "openai/gpt-oss-120b",
+        "provider": "groq",
+        "temperature": 0.1,
+        "timeoutS": 30.0
+      },
+      "neutralZeroRangeUtility": 0.5,
+      "preset": "balanced",
+      "schemaVersion": 1,
+      "scoreTolerance": 2.0,
+      "tieBreakPolicy": "clearance_then_distance_then_id",
+      "weights": {
+        "computeMs": 0.05,
+        "distanceM": 0.2,
+        "energy": 0.15,
+        "minClearanceM": 0.2,
+        "travelTimeS": 0.25,
+        "turns": 0.15
+      }
+    },
+    "title": "Warehouse aisle"
+  },
+  "createdDebate": {
+    "archiveStatus": "NOT_STARTED",
+    "attempt": 1,
+    "createdAt": "2026-11-29T12:00:00Z",
+    "sessionId": "sample-debate",
+    "stateVersion": 1,
+    "status": "CREATED"
+  },
+  "event": {
+    "agentId": null,
+    "attempt": 1,
+    "environmentRevision": 1,
+    "eventId": "sample-created",
+    "payload": {
+      "stateVersion": 1,
+      "status": "CREATED"
+    },
+    "round": 0,
+    "sessionId": "sample-debate",
+    "timestamp": "2026-11-29T12:00:00Z",
+    "type": "session.created",
+    "v": 1
+  },
+  "startDebate": {
+    "expectedVersion": 1
+  }
+}
