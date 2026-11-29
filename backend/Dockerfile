@@ -22,6 +22,7 @@ RUN uv sync --locked --python python3.12 \
 
 COPY --chown=appuser:appgroup app ./app
 COPY --chown=appuser:appgroup tests ./tests
+COPY --chown=appuser:appgroup scripts ./scripts
 
 RUN chown appuser:appgroup /app
 

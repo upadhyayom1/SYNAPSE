@@ -41,7 +41,8 @@ services:
       start_period: 15s
 
   backend:
-    build:
+    image: &backend_image robodebate-backend:local
+    build: &backend_build
       context: ./backend
       dockerfile: Dockerfile
     container_name: robodebate-backend
@@ -59,7 +60,7 @@ services:
       - --reload
     ports:
       - "127.0.0.1:${APP_PORT:-8000}:8000"
-    environment:
+    environment: &backend_environment
       APP_NAME: ${APP_NAME:-RoboDebate}
       APP_TITLE: ${APP_TITLE:-RoboDebate API}
       APP_ENV: ${APP_ENV:-development}
@@ -75,6 +76,33 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://:robodebate_redis_password@redis:6379/0}
       REDIS_CONNECT_TIMEOUT_S: ${REDIS_CONNECT_TIMEOUT_S:-5.0}
       REDIS_SOCKET_TIMEOUT_S: ${REDIS_SOCKET_TIMEOUT_S:-5.0}
+      API_ORIGINS: '${API_ORIGINS:-["http://localhost:8000","http://127.0.0.1:8000"]}'
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      AUTH_ABSOLUTE_S: ${AUTH_ABSOLUTE_S:-604800}
+      AUTH_IDLE_S: ${AUTH_IDLE_S:-86400}
+      PLATFORM_NAMESPACE: ${PLATFORM_NAMESPACE:-robodebate:v1}
+      REQUEST_MAX_BYTES: ${REQUEST_MAX_BYTES:-1048576}
+      MAX_ACTIVE_DEBATES_PER_OWNER: ${MAX_ACTIVE_DEBATES_PER_OWNER:-2}
+      MAX_ACTIVE_BENCHMARKS_PER_OWNER: ${MAX_ACTIVE_BENCHMARKS_PER_OWNER:-1}
+      MAX_ACTIVE_JOBS: ${MAX_ACTIVE_JOBS:-100}
+      WORKER_MAX_JOBS: ${WORKER_MAX_JOBS:-2}
+      BENCHMARK_MAX_JOBS: ${BENCHMARK_MAX_JOBS:-1}
+      JOB_TIMEOUT_S: ${JOB_TIMEOUT_S:-900}
+      LEASE_TTL_S: ${LEASE_TTL_S:-30}
+      HOT_STATE_RETENTION_S: ${HOT_STATE_RETENTION_S:-86400}
+      SSE_MAX_CONNECTIONS: ${SSE_MAX_CONNECTIONS:-8}
+      SSE_MAX_CONNECTIONS_PER_OWNER: ${SSE_MAX_CONNECTIONS_PER_OWNER:-3}
+      SSE_BLOCK_MS: ${SSE_BLOCK_MS:-2000}
+      SSE_HEARTBEAT_S: ${SSE_HEARTBEAT_S:-15}
+      SSE_AUTH_RECHECK_S: ${SSE_AUTH_RECHECK_S:-15}
+      LLM_PRIMARY_PROVIDER: ${LLM_PRIMARY_PROVIDER:-groq}
+      LLM_PRIMARY_MODEL_ID: ${LLM_PRIMARY_MODEL_ID:-openai/gpt-oss-120b}
+      LLM_FALLBACK_PROVIDER: ${LLM_FALLBACK_PROVIDER:-gemini}
+      LLM_FALLBACK_MODEL_ID: ${LLM_FALLBACK_MODEL_ID:-gemini-2.5-flash}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      LLM_REQUEST_TIMEOUT_S: ${LLM_REQUEST_TIMEOUT_S:-30}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
     volumes:
       - ./backend/app:/app/app
       - ./backend/tests:/app/tests
@@ -97,6 +125,38 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+
+  worker: &worker_service
+    image: *backend_image
+    build: *backend_build
+    restart: unless-stopped
+    command: [uv, run, --no-sync, arq, app.workers.settings.WorkerSettings]
+    environment: *backend_environment
+    volumes:
+      - ./backend/app:/app/app
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - robodebate_net
+    stop_signal: SIGTERM
+    stop_grace_period: 20s
+    healthcheck:
+      test: [CMD, /opt/venv/bin/arq, --check, app.workers.settings.WorkerSettings]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  benchmark-worker:
+    <<: *worker_service
+    command: [uv, run, --no-sync, arq, app.workers.settings.BenchmarkWorkerSettings]
+    healthcheck:
+      test: [CMD, /opt/venv/bin/arq, --check, app.workers.settings.BenchmarkWorkerSettings]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   mongodb:
     image: mongo:8.0

@@ -633,3 +633,15 @@ Agreed architecture: Next.js frontend only; full Python/FastAPI backend; LangGra
 Proposed, not validated: Python/model versions, Groq/Gemini access and limits, ARQ/checkpointer compatibility, provider/hosting choices, auth mode, grid/agent/round/tool limits, score anchors/tolerance, robot geometry/energy assumptions, replay retention, exact event/API field names, benchmark sample size, competition deadline and individual capacity. Freeze G0 choices with owners and record actual versions. No real source repository, implementation status or measured results were available when this file was written.
 
 Maintain this file alongside code when agreed requirements or contracts change. Keep a short decision record for material changes (date, rationale, affected IDs, owner, migration/test plan). Avoid dumping generated code or full transcripts into instructions. If instructions grow, move detailed subsystem contracts into domain-specific Markdown files and link them from here, keeping the repository-wide invariants and required reading explicit.
+
+## 22. Backend integration reference
+
+The checked-in [OpenAPI schema](./contracts/openapi.json),
+[event schema](./contracts/events.schema.json), and
+[frontend integration guide](./docs/FRONTEND_API_INTEGRATION.md) record the implemented
+`/api/v1` contract. Account sessions are required and independent from debate execution.
+The platform freezes a concrete grid and the existing `MissionConstraints` in each
+run, uses the existing engine ports, and publishes terminal events after MongoDB
+manifest commit. Deployment keeps the Redis 7.4 service and uses the ARQ-compatible
+redis-py series in the backend lockfile. The integration guide records currently
+supported navigation constraints and operational limits.
