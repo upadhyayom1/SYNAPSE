@@ -5,6 +5,8 @@ description = "RoboDebate multi-agent robotic navigation decision-making backend
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.165.0",
+    "langchain-core>=1.8.5",
+    "langgraph>=1.2.24",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "pymongo>=4.20.2",
