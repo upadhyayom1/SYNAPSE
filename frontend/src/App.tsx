@@ -15,7 +15,6 @@ import type {
   SimulationResult,
 } from './types/simulation';
 import { createGridFromPreset, SCENARIO_PRESETS } from './engine/presets';
-
 import { computeClearanceMap } from './engine/pathfinding';
 import { runFullSimulation } from './engine/debateEngine';
 import {
@@ -25,6 +24,31 @@ import {
   loadSavedMissionReports,
   persistSavedMissionReports,
 } from './data/mockArchive';
+import { ApiError, setCsrf, setUnauthorizedHandler } from './api/client';
+import { LiveConnection, terminal, type Projection } from './api/live';
+import { backendApi, hydrateDebateRecord, runServerNavigationPreview } from './api/backend';
+import {
+  buildAgentConfigs,
+  buildBaselineFromGrid,
+  buildDebateInput,
+  buildJudgeWeights,
+  hasReadyProvider,
+  pickModelProfile,
+  projectLiveDebateToSimulation,
+  visualGridToWireGrid,
+  wireGridToVisualGrid,
+  type AuthResponse,
+  type BenchmarkDetail,
+  type BenchmarkRunRecord,
+  type Capabilities,
+  type MapView,
+  type PresetView,
+  type RunSummary,
+  type Scenario,
+  type SessionSummary,
+  type UsageSummary,
+} from './api/mappers';
+import type { Agent, Grid } from './api/types';
 import { TopBar } from './components/TopBar';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { MissionLab } from './components/MissionLab';
@@ -32,6 +56,7 @@ import { DebateArchive } from './components/DebateArchive';
 import { BenchmarksView } from './components/BenchmarksView';
 import { AgentRegistry } from './components/AgentRegistry';
 import { SettingsView } from './components/SettingsView';
+import { ClockworkAuthScreen } from './components/ClockworkAuthScreen';
 import type { GridLayers } from './components/TacticalGrid';
 
 const DEFAULT_MAP = SCENARIO_PRESETS.find((preset) => preset.id === 'open-terrain')!;
@@ -77,13 +102,37 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadInitialSettings());
   const [appliedToast, setAppliedToast] = useState(false);
 
-  // Navigation & persistent mission archive state
-  const [activeSection, setActiveSection] = useState<AppSection>('overview');
+  // Auth & connected workspace state
+  const [authChecking, setAuthChecking] = useState(true);
+  const [auth, setAuth] = useState<AuthResponse | null>(null);
+  const [authError, setAuthError] = useState<unknown>();
+  const [offlineDemoChosen, setOfflineDemoChosen] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('autostart') === '1';
+  });
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+  const [serverScenarios, setServerScenarios] = useState<Scenario[]>([]);
+  const [serverMaps, setServerMaps] = useState<MapView[]>([]);
+  const [serverPresets, setServerPresets] = useState<PresetView[]>([]);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [authSessions, setAuthSessions] = useState<SessionSummary[]>([]);
+
+  // Archived debates & benchmarks
+  const [serverRecords, setServerRecords] = useState<MissionRecord[]>([]);
+  const [debatesCursor, setDebatesCursor] = useState<string | null>(null);
+  const [hasMoreDebates, setHasMoreDebates] = useState(false);
   const [savedUserRecords, setSavedUserRecords] = useState<MissionRecord[]>(() =>
     loadSavedMissionReports()
   );
-  const missionRecords = savedUserRecords;
 
+  const [benchmarkRuns, setBenchmarkRuns] = useState<RunSummary[]>([]);
+  const [activeBenchmark, setActiveBenchmark] = useState<BenchmarkDetail | null>(null);
+  const [activeBenchmarkTrials, setActiveBenchmarkTrials] = useState<BenchmarkRunRecord[]>([]);
+  const [benchmarkLiveStatus, setBenchmarkLiveStatus] = useState<string | null>(null);
+
+  // Navigation & active archive selection
+  const [activeSection, setActiveSection] = useState<AppSection>('overview');
+  const missionRecords = auth ? serverRecords : savedUserRecords;
   const [selectedArchiveId, setSelectedArchiveId] = useState<string | null>(null);
   const nextMissionNumRef = useRef<number>(1 + savedUserRecords.length);
 
@@ -95,6 +144,8 @@ export default function App() {
   const [grid, setGrid] = useState<GridConfig>(() =>
     createGridFromPreset(DEFAULT_MAP, loadInitialSettings().defaultGridSize)
   );
+  const [terrainCells, setTerrainCells] = useState<Grid['cells']>(undefined);
+  const [activeMapRef, setActiveMapRef] = useState<{ id: string; name: string; revision: number } | null>(null);
   const [tool, setTool] = useState<EditorTool>('obstacle');
   const [participantCount, setParticipantCount] = useState(2);
   const [priorities, setPriorities] = useState<MissionPriorities>(() => {
@@ -105,6 +156,9 @@ export default function App() {
       maxDebateRounds: init.defaultMaxDebateRounds,
     };
   });
+  const [executionMode, setExecutionMode] = useState<
+    'live_debate' | 'server_preview' | 'algorithm_demo'
+  >('server_preview');
 
   const [stage, setStage] = useState<MissionStage>('setup');
   const [highestStage, setHighestStage] = useState<MissionStage>('setup');
@@ -117,6 +171,13 @@ export default function App() {
   const [highlightedCoord, setHighlightedCoord] = useState<Coord | null>(null);
   const [routeFocus, setRouteFocus] = useState<RouteFocus>('all');
   const [savedRunIds, setSavedRunIds] = useState<Record<string, boolean>>({});
+
+  // Live SSE connections & run controls
+  const debateLiveRef = useRef<LiveConnection | null>(null);
+  const benchmarkLiveRef = useRef<LiveConnection | null>(null);
+  const [liveProjection, setLiveProjection] = useState<Projection | null>(null);
+  const [liveRunStatus, setLiveRunStatus] = useState<string | null>(null);
+  const [liveRunError, setLiveRunError] = useState<string | null>(null);
 
   const [layers, setLayers] = useState<GridLayers>(() => {
     const init = loadInitialSettings();
@@ -131,23 +192,112 @@ export default function App() {
     };
   });
 
-  // Smooth floating-point Replay playback state
   const [playbackProgress, setPlaybackProgress] = useState(0);
   const [isPlayingPlayback, setIsPlayingPlayback] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2>(
     () => loadInitialSettings().playbackSpeed
   );
 
-  // Persist settings safely
+  // Stop background SSE streams cleanly on unmount
+  useEffect(() => {
+    return () => {
+      debateLiveRef.current?.stop();
+      benchmarkLiveRef.current?.stop();
+    };
+  }, []);
+
+  // Load workspace server resources once authenticated
+  const refreshWorkspaceData = useCallback(async () => {
+    try {
+      const [caps, scens, mapsPage, presetsPage, debatesPage, benchesPage, usageData, sessList] =
+        await Promise.all([
+          backendApi.capabilities(),
+          backendApi.scenarios(),
+          backendApi.listMaps(20),
+          backendApi.listPresets(20),
+          backendApi.listDebates(12),
+          backendApi.listBenchmarks(12),
+          backendApi.getUsage().catch(() => null),
+          backendApi.listAuthSessions().catch(() => []),
+        ]);
+
+      setCapabilities(caps);
+      setServerScenarios(scens);
+      setServerMaps(mapsPage.items);
+      setServerPresets(presetsPage.items);
+      setBenchmarkRuns(benchesPage.items);
+      if (usageData) setUsage(usageData);
+      setAuthSessions(sessList);
+      setExecutionMode((prev) =>
+        prev === 'algorithm_demo'
+          ? hasReadyProvider(caps) && caps.workers?.debate
+            ? 'live_debate'
+            : 'server_preview'
+          : prev
+      );
+      if (hasReadyProvider(caps) && caps.workers?.debate) {
+        setExecutionMode('live_debate');
+      }
+
+      setDebatesCursor(debatesPage.nextCursor ?? null);
+      setHasMoreDebates(debatesPage.hasMore);
+
+      const hydrated = await Promise.all(
+        debatesPage.items.map((item, idx) =>
+          hydrateDebateRecord(item, debatesPage.items.length - idx).catch(() => null)
+        )
+      );
+      setServerRecords(hydrated.filter((r): r is MissionRecord => r !== null));
+    } catch {
+      // Individual errors surfaced during actions; keep workspace responsive
+    }
+  }, []);
+
+  // Check authentication session on load
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      debateLiveRef.current?.stop();
+      benchmarkLiveRef.current?.stop();
+      setCsrf(undefined);
+      setAuth(null);
+    });
+
+    const controller = new AbortController();
+    backendApi
+      .me(controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setCsrf(res.csrfToken);
+        setAuth(res);
+        setOfflineDemoChosen(false);
+        void refreshWorkspaceData();
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        if (!(err instanceof ApiError && err.status === 401)) {
+          setAuthError(err);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setAuthChecking(false);
+      });
+
+    return () => {
+      controller.abort();
+      setUnauthorizedHandler(() => {});
+    };
+  }, [refreshWorkspaceData]);
+
+  // Persist local settings
   useEffect(() => {
     try {
       window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     } catch {
-      // Ignore storage quota or iframe restrictions
+      // Ignore storage restrictions
     }
   }, [settings]);
 
-  // Persist saved user mission reports
+  // Persist local saved missions (for offline demo mode)
   useEffect(() => {
     persistSavedMissionReports(savedUserRecords);
   }, [savedUserRecords]);
@@ -163,7 +313,16 @@ export default function App() {
     [missionRecords]
   );
 
+  const stopLiveDebateStream = useCallback(() => {
+    debateLiveRef.current?.stop();
+    debateLiveRef.current = null;
+  }, []);
+
   const resetSimulationState = useCallback(() => {
+    stopLiveDebateStream();
+    setLiveProjection(null);
+    setLiveRunStatus(null);
+    setLiveRunError(null);
     setIsRunning(false);
     setIsAnalysisAnimating(false);
     setIsDebatePlaying(false);
@@ -182,12 +341,14 @@ export default function App() {
       exploredNodes: false,
       frontier: false,
     }));
-  }, [settings.defaultShowBaseline]);
+  }, [settings.defaultShowBaseline, stopLiveDebateStream]);
 
   const handleSelectPreset = useCallback(
     (preset: ScenarioPreset) => {
       resetSimulationState();
       setActivePreset(preset);
+      setActiveMapRef(null);
+      setTerrainCells(undefined);
       setGrid(createGridFromPreset(preset, { rows: grid.rows, cols: grid.cols }));
       setPriorities((prev) => ({
         ...prev,
@@ -198,29 +359,93 @@ export default function App() {
     [resetSimulationState, grid.rows, grid.cols]
   );
 
+  const handleSelectServerMap = useCallback(
+    (map: MapView) => {
+      resetSimulationState();
+      setActiveMapRef({ id: map.id, name: map.name, revision: map.revision });
+      setTerrainCells(map.grid.cells);
+      const visual = wireGridToVisualGrid(map.grid);
+      setGrid(visual);
+      setGridSize(inferGridSize(visual.rows, visual.cols));
+      setActivePreset({
+        id: map.id,
+        code: `MAP-R${map.revision}`,
+        name: map.name,
+        summary: `Saved MongoDB map (${visual.rows}×${visual.cols}), revision ${map.revision}.`,
+        theme: 'forge',
+        challenge: 'Custom saved arena geometry',
+        recommendedEfficiency: priorities.efficiencyWeight,
+        recommendedClearance: priorities.minClearanceTarget,
+        start: visual.start,
+        goal: visual.goal,
+        obstacles: [],
+      });
+    },
+    [resetSimulationState, priorities.efficiencyWeight, priorities.minClearanceTarget]
+  );
+
+  const handleSelectServerScenario = useCallback(
+    (scenario: Scenario) => {
+      resetSimulationState();
+      setActiveMapRef(null);
+      setTerrainCells(scenario.environment.grid?.cells);
+      const visual = scenario.environment.grid
+        ? wireGridToVisualGrid(scenario.environment.grid)
+        : createGridFromPreset(DEFAULT_MAP, 'compact');
+      setGrid(visual);
+      setGridSize(inferGridSize(visual.rows, visual.cols));
+      setActivePreset({
+        id: scenario.id,
+        code: scenario.id.toUpperCase(),
+        name: scenario.name,
+        summary: scenario.description,
+        theme: scenario.id === 'blocked' ? 'quarantine' : scenario.id === 'terrain' ? 'dunes' : 'forge',
+        challenge: scenario.description,
+        recommendedEfficiency: 50,
+        recommendedClearance: Math.round(scenario.environment.mission.minClearanceM ?? 0),
+        start: visual.start,
+        goal: visual.goal,
+        obstacles: [],
+      });
+    },
+    [resetSimulationState]
+  );
+
   const handleChangeGridSize = useCallback(
     (nextSize: Exclude<GridPresetSize, 'custom'>) => {
       resetSimulationState();
+      setActiveMapRef(null);
+      setTerrainCells(undefined);
       setGridSize(nextSize);
       setGrid(createGridFromPreset(activePreset, nextSize));
     },
     [resetSimulationState, activePreset]
   );
 
-  const handleChangeGridDimensions = useCallback((rows: number, cols: number) => {
-    if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 8 || rows > 32 || cols < 8 || cols > 32) return;
-    resetSimulationState();
-    setGridSize(inferGridSize(rows, cols));
-    setGrid(createGridFromPreset(activePreset, { rows, cols }));
-  }, [resetSimulationState, activePreset]);
+  const handleChangeGridDimensions = useCallback(
+    (rows: number, cols: number) => {
+      if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 8 || rows > 32 || cols < 8 || cols > 32) {
+        return;
+      }
+      resetSimulationState();
+      setActiveMapRef(null);
+      setTerrainCells(undefined);
+      setGridSize(inferGridSize(rows, cols));
+      setGrid(createGridFromPreset(activePreset, { rows, cols }));
+    },
+    [resetSimulationState, activePreset]
+  );
 
   const handleResetPreset = useCallback(() => {
     resetSimulationState();
+    setActiveMapRef(null);
+    setTerrainCells(undefined);
     setGrid(createGridFromPreset(activePreset, { rows: grid.rows, cols: grid.cols }));
   }, [activePreset, resetSimulationState, grid.rows, grid.cols]);
 
   const handleClearObstacles = useCallback(() => {
     resetSimulationState();
+    setActiveMapRef(null);
     setGrid((prev) => ({
       ...prev,
       obstacles: Array.from({ length: prev.rows }, () => Array(prev.cols).fill(false)),
@@ -230,6 +455,7 @@ export default function App() {
   const handleCellInteract = useCallback(
     (row: number, col: number) => {
       if (stage !== 'setup' || isRunning || tool === 'select') return;
+      setActiveMapRef(null); // inline edits diverge from immutable saved revision
       setGrid((prev) => {
         const isStart = prev.start.row === row && prev.start.col === col;
         const isGoal = prev.goal.row === row && prev.goal.col === col;
@@ -291,7 +517,6 @@ export default function App() {
         return;
       }
 
-      // Stage 02: Launch synchronized dual-agent analysis animation
       setStage('analysis');
       setHighestStage('analysis');
       setAnalysisProgress(0);
@@ -308,11 +533,222 @@ export default function App() {
     [settings.instantTransitions, settings.reducedMotion]
   );
 
-  const handleLaunchSimulation = useCallback(() => {
+  // Attach SSE LiveConnection to a server debate session
+  const attachLiveDebate = useCallback(
+    async (
+      sessionId: string,
+      gridSnapshot: GridConfig,
+      prioritiesSnapshot: MissionPriorities,
+      countSnapshot: number,
+      agentsSnapshot: Agent[],
+      startCommandPending: boolean
+    ) => {
+      stopLiveDebateStream();
+      setLiveRunError(null);
+      setIsRunning(true);
+      setStage('analysis');
+      setHighestStage('analysis');
+      setAnalysisProgress(0.2);
+
+      const clrMap = computeClearanceMap(gridSnapshot);
+      let baselineProposal = buildBaselineFromGrid(
+        gridSnapshot,
+        clrMap,
+        prioritiesSnapshot.minClearanceTarget
+      );
+      // Optionally upgrade baseline with real Python preview
+      backendApi
+        .previewNavigation({
+          environment: {
+            grid: visualGridToWireGrid(gridSnapshot, terrainCells),
+            mission: {
+              schemaVersion: 1,
+              environmentRevision: 1,
+              allowedMovement: 'four',
+              minClearanceM: prioritiesSnapshot.minClearanceTarget,
+            },
+          },
+          planner: 'astar',
+          objective: 'shortest_path',
+        })
+        .then((adapter) => {
+          baselineProposal = buildBaselineFromGrid(
+            gridSnapshot,
+            clrMap,
+            prioritiesSnapshot.minClearanceTarget,
+            adapter
+          );
+        })
+        .catch(() => {});
+
+      let startDispatched = !startCommandPending;
+
+      const conn = new LiveConnection(
+        'debates',
+        sessionId,
+        (projection) => {
+          setLiveProjection(projection);
+          setLiveRunStatus(projection.snapshot.status);
+
+          if (!startDispatched && projection.snapshot.status === 'CREATED') {
+            startDispatched = true;
+            void backendApi
+              .commandDebate(sessionId, 'start', projection.snapshot.stateVersion)
+              .catch((err) => {
+                setLiveRunError(err instanceof Error ? err.message : 'Failed to start worker job');
+                setIsRunning(false);
+              });
+          }
+
+          const projected = projectLiveDebateToSimulation({
+            projection,
+            grid: gridSnapshot,
+            priorities: prioritiesSnapshot,
+            participantCount: countSnapshot,
+            agents: agentsSnapshot,
+            baselineProposal,
+          });
+          setSimulation(projected);
+          setAnalysisProgress(Object.keys(projection.candidates).length > 0 ? 1 : 0.45);
+          setVisibleDebateCount(projected.debateLog.length);
+
+          if (projected.debateLog.length > 0 && !terminal(projection.snapshot.status)) {
+            setStage('debate');
+            setHighestStage((prev) => (STAGE_ORDER[prev] < STAGE_ORDER.debate ? 'debate' : prev));
+          }
+
+          if (terminal(projection.snapshot.status)) {
+            setIsRunning(false);
+            setIsAnalysisAnimating(false);
+            setIsDebatePlaying(false);
+            setAnalysisProgress(1);
+            setHighestStage('replay');
+            setStage('verdict');
+            setLiveRunError(projected.serverError ?? null);
+            void (async () => {
+              const summary: RunSummary = {
+                sessionId,
+                title: activePreset.name,
+                status: projection.snapshot.status,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                metadataVersion: 1,
+                archiveStatus: 'COMMITTED',
+              };
+              const hydrated = await hydrateDebateRecord(summary, serverRecords.length + 1).catch(
+                () => null
+              );
+              if (hydrated) {
+                setSimulation(hydrated.simulation);
+                setVisibleDebateCount(hydrated.simulation.debateLog.length);
+                if (hydrated.simulation.selectedProposal?.path) {
+                  setPlaybackProgress(hydrated.simulation.selectedProposal.path.length - 1);
+                }
+              }
+              await refreshWorkspaceData();
+            })();
+          }
+        },
+        (statusText, err) => {
+          setLiveRunStatus((prev) => prev ?? statusText);
+          if (err && statusText === 'Unavailable') {
+            setLiveRunError(err instanceof Error ? err.message : 'Live stream unavailable');
+            setIsRunning(false);
+          }
+        }
+      );
+
+      debateLiveRef.current = conn;
+      await conn.start();
+    },
+    [
+      activePreset.name,
+      refreshWorkspaceData,
+      serverRecords.length,
+      stopLiveDebateStream,
+      terrainCells,
+    ]
+  );
+
+  const handleLaunchSimulation = useCallback(async () => {
+    setLiveRunError(null);
+
+    if (auth && executionMode === 'live_debate') {
+      setIsRunning(true);
+      setLiveRunStatus('CREATING');
+      try {
+        const input = buildDebateInput({
+          title: activeMapRef?.name ?? `${activePreset.name} · Mission`,
+          grid,
+          priorities,
+          participantCount,
+          capabilities,
+          terrainCells,
+          savedMapRef: activeMapRef
+            ? { mapId: activeMapRef.id, mapRevision: activeMapRef.revision }
+            : null,
+          customPresets: serverPresets,
+        });
+        const created = await backendApi.createDebate(input);
+        await attachLiveDebate(
+          created.sessionId,
+          cloneGrid(grid),
+          { ...priorities },
+          participantCount,
+          input.agents,
+          true
+        );
+      } catch (err) {
+        setIsRunning(false);
+        setLiveRunStatus(null);
+        setLiveRunError(err instanceof Error ? err.message : 'Failed to create debate session.');
+      }
+      return;
+    }
+
+    if (auth && executionMode === 'server_preview') {
+      setIsRunning(true);
+      setLiveRunStatus('VALIDATING');
+      try {
+        const result = await runServerNavigationPreview({
+          grid,
+          priorities,
+          participantCount,
+          capabilities,
+          terrainCells,
+          customPresets: serverPresets,
+        });
+        setLiveRunStatus(null);
+        setSimulation(result);
+        startAnalysisStage(result, false);
+      } catch (err) {
+        setIsRunning(false);
+        setLiveRunStatus(null);
+        setLiveRunError(
+          err instanceof Error ? err.message : 'Backend navigation preview failed.'
+        );
+      }
+      return;
+    }
+
+    // Local algorithm demonstration mode (offline)
     const result = runFullSimulation(grid, priorities, participantCount);
     setSimulation(result);
     startAnalysisStage(result, false);
-  }, [grid, priorities, participantCount, startAnalysisStage]);
+  }, [
+    activeMapRef,
+    activePreset.name,
+    attachLiveDebate,
+    auth,
+    capabilities,
+    executionMode,
+    grid,
+    participantCount,
+    priorities,
+    serverPresets,
+    startAnalysisStage,
+    terrainCells,
+  ]);
 
   const handleReplayAnalysis = useCallback(() => {
     if (!simulation) return;
@@ -334,6 +770,11 @@ export default function App() {
     setStage('debate');
     setHighestStage((prev) => (STAGE_ORDER[prev] < STAGE_ORDER.debate ? 'debate' : prev));
     setLayers((prev) => ({ ...prev, exploredNodes: false, frontier: false }));
+
+    if (simulation.mode === 'live_debate') {
+      setVisibleDebateCount(simulation.debateLog.length);
+      return;
+    }
 
     if (settings.instantTransitions || settings.reducedMotion) {
       setVisibleDebateCount(simulation.debateLog.length);
@@ -402,7 +843,9 @@ export default function App() {
       setIsAnalysisAnimating(false);
       setIsDebatePlaying(false);
       setIsPlayingPlayback(false);
-      setIsRunning(false);
+      if (simulation?.mode !== 'live_debate' || terminal(liveRunStatus ?? undefined)) {
+        setIsRunning(false);
+      }
       setStage(nextStage);
 
       if (simulation) {
@@ -433,13 +876,12 @@ export default function App() {
         setLayers((prev) => ({ ...prev, exploredNodes: false, frontier: false }));
       }
     },
-    [highestStage, simulation, visibleDebateCount, settings.reducedMotion]
+    [highestStage, liveRunStatus, settings.reducedMotion, simulation, visibleDebateCount]
   );
 
   // Stage 02 Analysis smooth requestAnimationFrame progression
   useEffect(() => {
     if (!isAnalysisAnimating || !simulation) return;
-
     const durationMs = Math.round(1800 / playbackSpeed);
     let rafId = 0;
     const startTs = performance.now();
@@ -462,9 +904,11 @@ export default function App() {
     return () => window.cancelAnimationFrame(rafId);
   }, [isAnalysisAnimating, simulation, playbackSpeed]);
 
-  // Stage 03 Debate sequential streaming timer
+  // Stage 03 Debate sequential streaming timer (for server_preview & local_demo)
   useEffect(() => {
-    if (!isDebatePlaying || stage !== 'debate' || !simulation) return;
+    if (!isDebatePlaying || stage !== 'debate' || !simulation || simulation.mode === 'live_debate') {
+      return;
+    }
     const total = simulation.debateLog.length;
     if (visibleDebateCount >= total) {
       setIsDebatePlaying(false);
@@ -527,7 +971,6 @@ export default function App() {
     return () => window.cancelAnimationFrame(rafId);
   }, [isPlayingPlayback, playbackSpeed, simulation]);
 
-  // Debate controls handlers
   const handleToggleDebatePlay = useCallback(() => {
     if (!simulation) return;
     const total = simulation.debateLog.length;
@@ -567,22 +1010,30 @@ export default function App() {
     [simulation]
   );
 
-  // Post-mission 5 Final Actions
   const handleSaveMissionReport = useCallback(() => {
     if (!simulation) return;
+    if (auth && simulation.serverSessionId) {
+      setSavedRunIds((prev) => ({ ...prev, [simulation.runId]: true }));
+      void refreshWorkspaceData();
+      return;
+    }
     if (savedRunIds[simulation.runId]) return;
     const missionNum = nextMissionNumRef.current++;
     const record = createMissionRecordFromSimulation(
       simulation,
-      `${activePreset.name} · Saved Report`,
+      `${activePreset.name} · ${simulation.mode === 'server_preview' ? 'Server Preview' : 'Saved Report'}`,
       activePreset.code,
       missionNum,
       'Saved · Just now'
     );
-    setSavedUserRecords((prev) => [record, ...prev]);
+    if (auth) {
+      setServerRecords((prev) => [record, ...prev]);
+    } else {
+      setSavedUserRecords((prev) => [record, ...prev]);
+    }
     setSelectedArchiveId(record.id);
     setSavedRunIds((prev) => ({ ...prev, [simulation.runId]: true }));
-  }, [simulation, activePreset, savedRunIds]);
+  }, [simulation, auth, savedRunIds, activePreset, refreshWorkspaceData]);
 
   const handleRunAnotherMission = useCallback(() => {
     resetSimulationState();
@@ -590,14 +1041,16 @@ export default function App() {
   }, [resetSimulationState, activePreset, grid.rows, grid.cols]);
 
   const handleModifyScenario = useCallback(() => {
+    stopLiveDebateStream();
     setIsAnalysisAnimating(false);
     setIsDebatePlaying(false);
     setIsPlayingPlayback(false);
     setIsRunning(false);
+    setLiveRunStatus(null);
     setStage('setup');
     setHighlightedCoord(null);
     setLayers((prev) => ({ ...prev, exploredNodes: false, frontier: false }));
-  }, []);
+  }, [stopLiveDebateStream]);
 
   const handleViewCompleteDebate = useCallback(() => {
     if (!simulation) return;
@@ -623,6 +1076,22 @@ export default function App() {
     [handleSelectPreset]
   );
 
+  const handleLaunchServerMapFromOverview = useCallback(
+    (map: MapView) => {
+      handleSelectServerMap(map);
+      setActiveSection('mission-lab');
+    },
+    [handleSelectServerMap]
+  );
+
+  const handleLaunchServerScenarioFromOverview = useCallback(
+    (sc: Scenario) => {
+      handleSelectServerScenario(sc);
+      setActiveSection('mission-lab');
+    },
+    [handleSelectServerScenario]
+  );
+
   const handleInspectRecord = useCallback((recordId: string) => {
     setSelectedArchiveId(recordId);
     setActiveSection('archive');
@@ -630,14 +1099,23 @@ export default function App() {
 
   const handleCloneRecordToLab = useCallback(
     (record: MissionRecord) => {
+      stopLiveDebateStream();
       setIsRunning(false);
       setIsAnalysisAnimating(false);
       setIsDebatePlaying(false);
       setIsPlayingPlayback(false);
       const matchingPreset =
         SCENARIO_PRESETS.find((p) => p.code === record.sectorCode) ?? SCENARIO_PRESETS[0];
-      setActivePreset(matchingPreset);
-      setGridSize(inferGridSize(record.simulation.gridSnapshot.rows, record.simulation.gridSnapshot.cols));
+      setActivePreset({
+        ...matchingPreset,
+        name: record.scenarioName,
+      });
+      setGridSize(
+        inferGridSize(
+          record.simulation.gridSnapshot.rows,
+          record.simulation.gridSnapshot.cols
+        )
+      );
       setGrid(cloneGrid(record.simulation.gridSnapshot));
       setParticipantCount(record.simulation.participantCount ?? 2);
       setPriorities({ ...record.simulation.priorities });
@@ -661,7 +1139,7 @@ export default function App() {
       }
       setActiveSection('mission-lab');
     },
-    []
+    [stopLiveDebateStream]
   );
 
   const handleApplySettingsToActiveMission = useCallback(() => {
@@ -708,6 +1186,268 @@ export default function App() {
     }
   }, [startAnalysisStage]);
 
+  // Backend action callbacks
+  const handleSaveServerMap = useCallback(
+    async (name: string) => {
+      const wire = visualGridToWireGrid(grid, terrainCells);
+      const saved =
+        activeMapRef !== null
+          ? await backendApi.updateMap(activeMapRef.id, name, wire, activeMapRef.revision)
+          : await backendApi.createMap(name, wire);
+      setActiveMapRef({ id: saved.id, name: saved.name, revision: saved.revision });
+      const mapsPage = await backendApi.listMaps(20);
+      setServerMaps(mapsPage.items);
+    },
+    [activeMapRef, grid, terrainCells]
+  );
+
+  const handleValidateGrid = useCallback(async () => {
+    const res = await backendApi.validateNavigation({
+      grid: visualGridToWireGrid(grid, terrainCells),
+      mission: {
+        schemaVersion: 1,
+        environmentRevision: 1,
+        allowedMovement: 'four',
+        minClearanceM: priorities.minClearanceTarget,
+      },
+    });
+    return `Valid ${res.environment.rows}×${res.environment.cols} grid · ${res.environment.obstacleCount} obstacles (${(res.environment.obstacleDensity * 100).toFixed(1)}%)`;
+  }, [grid, priorities.minClearanceTarget, terrainCells]);
+
+  const handlePauseLiveRun = useCallback(async () => {
+    if (!liveProjection) return;
+    await backendApi.commandDebate(
+      liveProjection.snapshot.sessionId,
+      'pause',
+      liveProjection.snapshot.stateVersion
+    );
+  }, [liveProjection]);
+
+  const handleResumeLiveRun = useCallback(async () => {
+    if (!liveProjection) return;
+    await backendApi.commandDebate(
+      liveProjection.snapshot.sessionId,
+      'resume',
+      liveProjection.snapshot.stateVersion
+    );
+  }, [liveProjection]);
+
+  const handleCancelLiveRun = useCallback(async () => {
+    if (!liveProjection) return;
+    await backendApi.commandDebate(
+      liveProjection.snapshot.sessionId,
+      'cancel',
+      liveProjection.snapshot.stateVersion
+    );
+  }, [liveProjection]);
+
+  const handleSubmitChallenge = useCallback(
+    async (reason: string) => {
+      if (!liveProjection) return;
+      await backendApi.submitChallenge(
+        liveProjection.snapshot.sessionId,
+        liveProjection.snapshot.stateVersion,
+        reason
+      );
+    },
+    [liveProjection]
+  );
+
+  const handleRequestRound = useCallback(
+    async (reason: string) => {
+      if (!liveProjection) return;
+      await backendApi.requestExtraRound(
+        liveProjection.snapshot.sessionId,
+        liveProjection.snapshot.stateVersion,
+        reason
+      );
+    },
+    [liveProjection]
+  );
+
+  const handleRerunDebate = useCallback(
+    async (sid: string) => {
+      const created = await backendApi.rerunDebate(sid);
+      const agents = buildAgentConfigs(participantCount, capabilities, serverPresets);
+      await attachLiveDebate(
+        created.sessionId,
+        cloneGrid(grid),
+        { ...priorities },
+        participantCount,
+        agents,
+        true
+      );
+    },
+    [attachLiveDebate, capabilities, grid, participantCount, priorities, serverPresets]
+  );
+
+  const handleReplanDebate = useCallback(
+    async (sid: string) => {
+      const detail = await backendApi.getDebate(sid);
+      const nextRevision = detail.config.environmentSummary.environmentRevision + 1;
+      const created = await backendApi.replanDebate(sid, {
+        grid: visualGridToWireGrid(grid, terrainCells),
+        mission: {
+          schemaVersion: 1,
+          environmentRevision: nextRevision,
+          allowedMovement: 'four',
+          minClearanceM: priorities.minClearanceTarget,
+        },
+      });
+      await attachLiveDebate(
+        created.sessionId,
+        cloneGrid(grid),
+        { ...priorities },
+        detail.config.agents.length,
+        detail.config.agents,
+        true
+      );
+    },
+    [attachLiveDebate, grid, priorities, terrainCells]
+  );
+
+  const handleOverrideCandidate = useCallback(
+    async (sid: string, candidateId: string, reason: string) => {
+      await backendApi.overrideVerdict(sid, candidateId, reason);
+      const detail = await backendApi.getDebate(sid);
+      const results = await backendApi.getDebateResults(sid);
+      const eventsPage = await backendApi.getDebateEvents(sid, 100);
+      const summary: RunSummary = {
+        sessionId: sid,
+        title: detail.summary.title,
+        status: detail.summary.status,
+        createdAt: detail.summary.createdAt,
+        updatedAt: detail.summary.updatedAt,
+        metadataVersion: detail.summary.metadataVersion,
+        archiveStatus: detail.summary.archiveStatus,
+      };
+      const hydrated = await hydrateDebateRecord(summary, 1);
+      setSimulation(hydrated.simulation);
+      if (results.humanChoice && eventsPage) {
+        await refreshWorkspaceData();
+      }
+    },
+    [refreshWorkspaceData]
+  );
+
+  const handleLaunchBenchmark = useCallback(
+    async (scenarioId: string, title: string, seedsCsv: string) => {
+      const chosenScenario =
+        serverScenarios.find((s) => s.id === scenarioId) ?? serverScenarios[0];
+      if (!chosenScenario) throw new Error('No scenario available on server.');
+      const parsedSeeds = seedsCsv
+        .split(',')
+        .map((s) => parseInt(s.trim(), 10))
+        .filter((n) => Number.isInteger(n) && n >= 0)
+        .slice(0, 3);
+      const agents = buildAgentConfigs(participantCount, capabilities, serverPresets);
+      const modelProfile = pickModelProfile(capabilities);
+      const body = {
+        title,
+        budgetPolicy: 'unrestricted' as const,
+        reuseFrozenInitialProposals: true,
+        scenarios: [
+          {
+            scenarioId: chosenScenario.id,
+            title: chosenScenario.name,
+            environment: chosenScenario.environment,
+            agents,
+            judge: {
+              schemaVersion: 1,
+              preset: priorities.efficiencyWeight === 50 ? ('balanced' as const) : ('custom' as const),
+              weights: buildJudgeWeights(priorities.efficiencyWeight),
+              anchors: {},
+              neutralZeroRangeUtility: 0.5,
+              scoreTolerance: 2.0,
+              tieBreakPolicy: 'clearance_then_distance_then_id' as const,
+              criteriaVersion: '1.0.0',
+              allowReadOnlyVerification: false,
+              maxJudgeCalls: 2,
+              modelProfile,
+            },
+            budgets: {
+              maxRounds: Math.max(1, priorities.maxDebateRounds),
+              minAgents: capabilities?.minAgents ?? 2,
+              maxAgents: capabilities?.maxAgents ?? 8,
+              maxTotalModelCalls: 60,
+              maxTotalToolCalls: 120,
+              maxAgentModelCalls: 15,
+              maxAgentToolCalls: 30,
+              maxDurationS: 180.0,
+              maxConcurrentAgents: 4,
+              maxJudgeCalls: 2,
+              maxRefinementAttempts: 6,
+              maxAgentRefinements: 2,
+              maxProviderRetries: 2,
+              perCallTimeoutS: 30.0,
+              minImprovementScoreDelta: 0.5,
+              requireRebuttalRound: true,
+              allowSingleAgentMode: false,
+            },
+            seeds: parsedSeeds.length > 0 ? parsedSeeds : [42],
+          },
+        ],
+      };
+
+      const receipt = await backendApi.createBenchmark(body);
+      const listPage = await backendApi.listBenchmarks(12);
+      setBenchmarkRuns(listPage.items);
+      const detail = await backendApi.getBenchmark(receipt.sessionId);
+      setActiveBenchmark(detail);
+
+      benchmarkLiveRef.current?.stop();
+      const conn = new LiveConnection(
+        'benchmarks',
+        receipt.sessionId,
+        (proj) => {
+          setBenchmarkLiveStatus(proj.snapshot.status);
+          if (terminal(proj.snapshot.status)) {
+            void backendApi.getBenchmark(receipt.sessionId).then(setActiveBenchmark);
+            void backendApi
+              .getBenchmarkTrials(receipt.sessionId, 50)
+              .then((page) => setActiveBenchmarkTrials(page.items))
+              .catch(() => {});
+            void refreshWorkspaceData();
+          }
+        },
+        (statusText) => setBenchmarkLiveStatus(statusText)
+      );
+      benchmarkLiveRef.current = conn;
+      void conn.start();
+    },
+    [capabilities, participantCount, priorities, refreshWorkspaceData, serverPresets, serverScenarios]
+  );
+
+  const handleSelectBenchmark = useCallback(async (sid: string) => {
+    const detail = await backendApi.getBenchmark(sid);
+    setActiveBenchmark(detail);
+    setBenchmarkLiveStatus(detail.summary.status);
+    if (detail.summary.archiveStatus === 'COMMITTED') {
+      const trials = await backendApi.getBenchmarkTrials(sid, 50).catch(() => null);
+      setActiveBenchmarkTrials(trials?.items ?? []);
+    } else {
+      setActiveBenchmarkTrials([]);
+      benchmarkLiveRef.current?.stop();
+      const conn = new LiveConnection(
+        'benchmarks',
+        sid,
+        (proj) => {
+          setBenchmarkLiveStatus(proj.snapshot.status);
+          if (terminal(proj.snapshot.status)) {
+            void backendApi.getBenchmark(sid).then(setActiveBenchmark);
+            void backendApi
+              .getBenchmarkTrials(sid, 50)
+              .then((t) => setActiveBenchmarkTrials(t.items))
+              .catch(() => {});
+          }
+        },
+        (s) => setBenchmarkLiveStatus(s)
+      );
+      benchmarkLiveRef.current = conn;
+      void conn.start();
+    }
+  }, []);
+
   const handleToggleLayer = useCallback((layer: keyof GridLayers) => {
     setLayers((prev) => ({ ...prev, [layer]: !prev[layer] }));
   }, []);
@@ -742,16 +1482,60 @@ export default function App() {
     setPlaybackSpeed((prev) => (prev === 1 ? 2 : prev === 2 ? 0.5 : 1));
   }, []);
 
+  // Show loading shell briefly during initial /auth/me check
+  if (authChecking) {
+    return (
+      <div className="game-shell h-screen w-screen bg-[#090909] text-[#C8B99F] flex items-center justify-center font-mono text-[12px]">
+        Connecting to RoboDebate Observatory…
+      </div>
+    );
+  }
+
+  // Show Clockwork Obsidian & Brass Sign-In screen when unauthenticated and offline demo not selected
+  if (!auth && !offlineDemoChosen) {
+    return (
+      <ClockworkAuthScreen
+        initialError={authError}
+        onAuthenticated={(nextAuth) => {
+          setCsrf(nextAuth.csrfToken);
+          setAuth(nextAuth);
+          setAuthError(undefined);
+          setOfflineDemoChosen(false);
+          void refreshWorkspaceData();
+        }}
+        onContinueLocalDemo={() => setOfflineDemoChosen(true)}
+      />
+    );
+  }
+
+  const modeBadge: { label: string; tone: 'live' | 'preview' | 'local' } = auth
+    ? hasReadyProvider(capabilities)
+      ? { label: 'AI DEBATE LIVE', tone: 'live' }
+      : { label: 'SERVER PREVIEW', tone: 'preview' }
+    : { label: 'LOCAL DEMO', tone: 'local' };
+
   return (
     <MotionConfig reducedMotion={settings.reducedMotion ? 'always' : 'user'}>
-      <div data-reduced-motion={settings.reducedMotion} className="game-shell h-screen w-screen overflow-hidden bg-[#090909] text-[#F5EBD8] flex flex-col select-none">
+      <div
+        data-reduced-motion={settings.reducedMotion}
+        className="game-shell h-screen w-screen overflow-hidden bg-[#090909] text-[#F5EBD8] flex flex-col select-none"
+      >
         <TopBar
           activeSection={activeSection}
           onSelectSection={setActiveSection}
           missionStage={stage}
           isSimRunning={isRunning}
           onCreateNewMission={handleCreateNewMission}
-          onLaunchSimulation={handleLaunchSimulation}
+          onLaunchSimulation={() => void handleLaunchSimulation()}
+          modeBadge={modeBadge}
+          accountLabel={auth ? auth.user.displayName : null}
+          onAccountClick={() => {
+            if (auth) {
+              setActiveSection('settings');
+            } else {
+              setOfflineDemoChosen(false);
+            }
+          }}
         />
 
         {activeSection === 'overview' && (
@@ -763,6 +1547,12 @@ export default function App() {
             onLaunchPreset={handleLaunchPresetFromOverview}
             onInspectRecord={handleInspectRecord}
             onOpenSection={setActiveSection}
+            authenticated={Boolean(auth)}
+            capabilities={capabilities}
+            serverMaps={serverMaps}
+            serverScenarios={serverScenarios}
+            onLaunchServerMap={handleLaunchServerMapFromOverview}
+            onLaunchServerScenario={handleLaunchServerScenarioFromOverview}
           />
         )}
 
@@ -812,7 +1602,7 @@ export default function App() {
             onStepPlayback={handleStepPlayback}
             onScrubPlayback={handleScrubPlayback}
             onToggleSpeed={handleToggleSpeed}
-            onLaunchSimulation={handleLaunchSimulation}
+            onLaunchSimulation={() => void handleLaunchSimulation()}
             onSkipToVerdict={handleProceedToVerdict}
             onReplaySimulation={handleReplaySimulation}
             onLaunchSmoothReplay={handleLaunchSmoothReplay}
@@ -823,6 +1613,26 @@ export default function App() {
             onSaveMissionReport={handleSaveMissionReport}
             isReportSaved={Boolean(simulation && savedRunIds[simulation.runId])}
             settings={settings}
+            authenticated={Boolean(auth)}
+            capabilities={capabilities}
+            executionMode={executionMode}
+            onChangeExecutionMode={setExecutionMode}
+            serverMaps={serverMaps}
+            activeMapRef={activeMapRef}
+            onSelectServerMap={handleSelectServerMap}
+            onSaveServerMap={handleSaveServerMap}
+            onValidateGrid={handleValidateGrid}
+            liveRunStatus={liveRunStatus}
+            liveRunError={liveRunError}
+            onPauseLiveRun={handlePauseLiveRun}
+            onResumeLiveRun={handleResumeLiveRun}
+            onCancelLiveRun={handleCancelLiveRun}
+            onSubmitChallenge={handleSubmitChallenge}
+            onRequestRound={handleRequestRound}
+            onExportDebate={(sid, format) => backendApi.exportDebate(sid, format)}
+            onRerunDebate={handleRerunDebate}
+            onReplanDebate={handleReplanDebate}
+            onOverrideCandidate={handleOverrideCandidate}
           />
         )}
 
@@ -833,6 +1643,32 @@ export default function App() {
             onSelectRecord={setSelectedArchiveId}
             onCloneToLab={handleCloneRecordToLab}
             settings={settings}
+            authenticated={Boolean(auth)}
+            hasMoreRecords={Boolean(auth && hasMoreDebates && debatesCursor)}
+            onLoadMoreRecords={async () => {
+              if (!debatesCursor) return;
+              const page = await backendApi.listDebates(12, debatesCursor);
+              const more = await Promise.all(
+                page.items.map((item, idx) =>
+                  hydrateDebateRecord(item, serverRecords.length + idx + 1).catch(() => null)
+                )
+              );
+              setServerRecords((prev) => [
+                ...prev,
+                ...more.filter((r): r is MissionRecord => r !== null),
+              ]);
+              setDebatesCursor(page.nextCursor ?? null);
+              setHasMoreDebates(page.hasMore);
+            }}
+            onRenameRecord={async (sid, title, version) => {
+              await backendApi.renameDebate(sid, title, version);
+              await refreshWorkspaceData();
+            }}
+            onDeleteRecord={async (sid) => {
+              await backendApi.deleteDebate(sid);
+              await refreshWorkspaceData();
+            }}
+            onExportRecord={(sid, format) => backendApi.exportDebate(sid, format)}
           />
         )}
 
@@ -841,6 +1677,20 @@ export default function App() {
             records={missionRecords}
             stats={aggregateStats}
             onInspectRecord={handleInspectRecord}
+            authenticated={Boolean(auth)}
+            capabilities={capabilities}
+            scenarios={serverScenarios}
+            benchmarkRuns={benchmarkRuns}
+            activeBenchmark={activeBenchmark}
+            activeBenchmarkTrials={activeBenchmarkTrials}
+            benchmarkLiveStatus={benchmarkLiveStatus}
+            onLaunchBenchmark={handleLaunchBenchmark}
+            onSelectBenchmark={handleSelectBenchmark}
+            onCancelBenchmark={async (sid, ver) => {
+              await backendApi.cancelBenchmark(sid, ver);
+              await handleSelectBenchmark(sid);
+            }}
+            onExportBenchmark={(sid, format) => backendApi.exportBenchmark(sid, format)}
           />
         )}
 
@@ -848,6 +1698,19 @@ export default function App() {
           <AgentRegistry
             records={missionRecords}
             onLaunchMissionLab={handleCreateNewMission}
+            authenticated={Boolean(auth)}
+            presets={serverPresets}
+            capabilities={capabilities}
+            onCreatePreset={async (name, agent) => {
+              await backendApi.createPreset(name, agent);
+              const page = await backendApi.listPresets(20);
+              setServerPresets(page.items);
+            }}
+            onDeletePreset={async (id) => {
+              await backendApi.deletePreset(id);
+              const page = await backendApi.listPresets(20);
+              setServerPresets(page.items);
+            }}
           />
         )}
 
@@ -858,6 +1721,41 @@ export default function App() {
             onResetSettings={handleResetSettings}
             onApplyToActiveMission={handleApplySettingsToActiveMission}
             appliedToast={appliedToast}
+            auth={auth}
+            usage={usage}
+            authSessions={authSessions}
+            onUpdateProfile={async (displayName) => {
+              const user = await backendApi.updateProfile({ displayName });
+              setAuth((prev) => (prev ? { ...prev, user } : prev));
+            }}
+            onChangePassword={async (currentPassword, newPassword) => {
+              const nextAuth = await backendApi.changePassword({
+                currentPassword,
+                newPassword,
+              });
+              setCsrf(nextAuth.csrfToken);
+              setAuth(nextAuth);
+            }}
+            onRevokeSession={async (id) => {
+              await backendApi.revokeAuthSession(id);
+              const sess = await backendApi.listAuthSessions();
+              setAuthSessions(sess);
+            }}
+            onSignOut={async () => {
+              await backendApi.logout();
+              stopLiveDebateStream();
+              benchmarkLiveRef.current?.stop();
+              setCsrf(undefined);
+              setAuth(null);
+            }}
+            onSignOutAll={async () => {
+              await backendApi.logoutAll();
+              stopLiveDebateStream();
+              benchmarkLiveRef.current?.stop();
+              setCsrf(undefined);
+              setAuth(null);
+            }}
+            onOpenSignIn={() => setOfflineDemoChosen(false)}
           />
         )}
       </div>

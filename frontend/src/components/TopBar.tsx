@@ -5,9 +5,11 @@ import {
   Cpu,
   Crosshair,
   LayoutGrid,
+  LogIn,
   Play,
   Plus,
   Settings,
+  User,
 } from 'lucide-react';
 import type { AppSection, MissionStage } from '../types/simulation';
 import { BrandMark } from './AgentGlyph';
@@ -19,6 +21,9 @@ interface TopBarProps {
   isSimRunning: boolean;
   onCreateNewMission: () => void;
   onLaunchSimulation: () => void;
+  modeBadge?: { label: string; tone: 'live' | 'preview' | 'local' };
+  accountLabel?: string | null;
+  onAccountClick?: () => void;
 }
 
 const NAV_ITEMS: { id: Exclude<AppSection, 'settings'>; label: string; icon: typeof LayoutGrid }[] = [
@@ -36,6 +41,9 @@ export function TopBar({
   isSimRunning,
   onCreateNewMission,
   onLaunchSimulation,
+  modeBadge,
+  accountLabel,
+  onAccountClick,
 }: TopBarProps) {
   const inSetupStage = activeSection === 'mission-lab' && missionStage === 'setup';
 
@@ -46,6 +54,13 @@ export function TopBar({
       onCreateNewMission();
     }
   };
+
+  const badgeToneClass =
+    modeBadge?.tone === 'live'
+      ? 'text-[#7AD7A6] border-[#7AD7A6]/40'
+      : modeBadge?.tone === 'preview'
+      ? 'text-[#9BC5AC] border-[#9BC5AC]/40'
+      : 'text-[#F7B955] border-[#F7B955]/40';
 
   return (
     <header className="min-h-12 shrink-0 bg-[#191715] border-b border-[#3A3026] px-3 lg:px-5 flex flex-wrap md:flex-nowrap items-center justify-between gap-x-3 lg:gap-x-8">
@@ -59,7 +74,9 @@ export function TopBar({
         <span className="font-display text-[15px] font-semibold tracking-tight text-[#F5EBD8]">
           RoboDebate
         </span>
-        <span className="hidden xl:inline-flex px-2 py-0.5 text-[9px] font-mono tracking-wider text-[#9BC5AC] border border-[#9BC5AC]/40 rounded-md">LOCAL DEMO</span>
+        <span className={`hidden xl:inline-flex px-2 py-0.5 text-[9px] font-mono tracking-wider border rounded-md ${badgeToneClass}`}>
+          {modeBadge?.label ?? 'LOCAL DEMO'}
+        </span>
       </button>
 
       {/* Zone 2: Primary 5-Section Industrial Navigation */}
@@ -102,8 +119,28 @@ export function TopBar({
         })}
       </nav>
 
-      {/* Zone 3: Separate Settings Utility + Single Primary CTA */}
-      <div className="flex items-center gap-2.5 shrink-0">
+      {/* Zone 3: Account + Settings Utility + Single Primary CTA */}
+      <div className="flex items-center gap-2 shrink-0">
+        {onAccountClick && (
+          <button
+            type="button"
+            onClick={onAccountClick}
+            className="h-8 px-2.5 bg-[#090909] hover:bg-[#29241F] border border-[#3A3026] hover:border-[#806B50] text-[#C8B99F] hover:text-[#F5EBD8] text-[11px] font-mono rounded-[2px] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            {accountLabel ? (
+              <>
+                <User className="w-3.5 h-3.5 text-[#7AD7A6]" aria-hidden="true" />
+                <span className="hidden lg:inline max-w-[110px] truncate">{accountLabel}</span>
+              </>
+            ) : (
+              <>
+                <LogIn className="w-3.5 h-3.5 text-[#F7B955]" aria-hidden="true" />
+                <span className="hidden sm:inline">Sign In</span>
+              </>
+            )}
+          </button>
+        )}
+
         <button
           type="button"
           aria-label="Settings"

@@ -6,6 +6,11 @@ import {
   Check,
   Crosshair,
   FastForward,
+  Pause,
+  Play,
+  Save,
+  ShieldCheck,
+  Square,
   X,
 } from 'lucide-react';
 import type {
@@ -20,6 +25,8 @@ import type {
   ScenarioPreset,
   SimulationResult,
 } from '../types/simulation';
+import type { Capabilities, MapView } from '../api/mappers';
+import { hasReadyProvider } from '../api/mappers';
 import {
   coordsEqual,
   formatCoord,
@@ -106,6 +113,26 @@ interface MissionLabProps {
   onSaveMissionReport: () => void;
   isReportSaved: boolean;
   settings: AppSettings;
+  authenticated?: boolean;
+  capabilities?: Capabilities | null;
+  executionMode?: 'live_debate' | 'server_preview' | 'algorithm_demo';
+  onChangeExecutionMode?: (mode: 'live_debate' | 'server_preview' | 'algorithm_demo') => void;
+  serverMaps?: MapView[];
+  activeMapRef?: { id: string; name: string; revision: number } | null;
+  onSelectServerMap?: (map: MapView) => void;
+  onSaveServerMap?: (name: string) => Promise<void>;
+  onValidateGrid?: () => Promise<string>;
+  liveRunStatus?: string | null;
+  liveRunError?: string | null;
+  onPauseLiveRun?: () => Promise<void>;
+  onResumeLiveRun?: () => Promise<void>;
+  onCancelLiveRun?: () => Promise<void>;
+  onSubmitChallenge?: (reason: string) => Promise<void>;
+  onRequestRound?: (reason: string) => Promise<void>;
+  onExportDebate?: (sid: string, format: 'json' | 'csv') => Promise<void>;
+  onRerunDebate?: (sid: string) => Promise<void>;
+  onReplanDebate?: (sid: string) => Promise<void>;
+  onOverrideCandidate?: (sid: string, candidateId: string, reason: string) => Promise<void>;
 }
 
 export function MissionLab({
@@ -164,10 +191,36 @@ export function MissionLab({
   onSaveMissionReport,
   isReportSaved,
   settings,
+  authenticated = false,
+  capabilities,
+  executionMode = 'algorithm_demo',
+  onChangeExecutionMode,
+  serverMaps = [],
+  activeMapRef,
+  onSelectServerMap,
+  onSaveServerMap,
+  onValidateGrid,
+  liveRunStatus,
+  liveRunError,
+  onPauseLiveRun,
+  onResumeLiveRun,
+  onCancelLiveRun,
+  onSubmitChallenge,
+  onRequestRound,
+  onExportDebate,
+  onRerunDebate,
+  onReplanDebate,
+  onOverrideCandidate,
 }: MissionLabProps) {
   const panelScrollRef = useRef<HTMLDivElement | null>(null);
   const [selectedCell, setSelectedCell] = useState<Coord | null>(null);
   const [dimensionDraft, setDimensionDraft] = useState({ rows: String(grid.rows), cols: String(grid.cols) });
+  const [mapSaveName, setMapSaveName] = useState(activeMapRef?.name ?? `${activePreset.name} Custom`);
+  const [serverFeedback, setServerFeedback] = useState<string | null>(null);
+  const [serverBusy, setServerBusy] = useState(false);
+  useEffect(() => {
+    setMapSaveName(activeMapRef?.name ?? `${activePreset.name} Custom`);
+  }, [activeMapRef?.name, activePreset.name]);
   useEffect(() => setDimensionDraft({ rows: String(grid.rows), cols: String(grid.cols) }), [grid.rows, grid.cols]);
   const requestedRows = Number(dimensionDraft.rows);
   const requestedCols = Number(dimensionDraft.cols);
@@ -292,7 +345,43 @@ export function MissionLab({
           })}
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          {liveRunStatus && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(liveRunStatus) && (
+            <div className="flex items-center gap-1.5">
+              <span className="h-7 px-2 bg-[#090909] border border-[#F7B955]/50 text-[#F7B955] text-[10px] font-mono flex items-center">
+                {liveRunStatus}
+              </span>
+              {liveRunStatus === 'PAUSED' && onResumeLiveRun ? (
+                <button
+                  type="button"
+                  onClick={() => void onResumeLiveRun()}
+                  className="h-7 px-2 bg-[#090909] hover:bg-[#29241F] border border-[#7AD7A6]/60 text-[#7AD7A6] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                >
+                  <Play className="w-3 h-3" aria-hidden="true" />
+                  <span>Resume</span>
+                </button>
+              ) : onPauseLiveRun ? (
+                <button
+                  type="button"
+                  onClick={() => void onPauseLiveRun()}
+                  className="h-7 px-2 bg-[#090909] hover:bg-[#29241F] border border-[#554633] text-[#C8B99F] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                >
+                  <Pause className="w-3 h-3" aria-hidden="true" />
+                  <span>Pause</span>
+                </button>
+              ) : null}
+              {onCancelLiveRun && (
+                <button
+                  type="button"
+                  onClick={() => void onCancelLiveRun()}
+                  className="h-7 px-2 bg-[#090909] hover:bg-[#422526] border border-[#FF8B83]/50 text-[#FF8B83] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                >
+                  <Square className="w-3 h-3" aria-hidden="true" />
+                  <span>Cancel</span>
+                </button>
+              )}
+            </div>
+          )}
           {isRunning ? (
             <button
               type="button"
@@ -757,12 +846,158 @@ export function MissionLab({
                     </div>
                   </div>
 
+                  {authenticated && (
+                    <section className="game-glass-panel p-3 space-y-2" aria-label="Server maps & validation">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#9BC5AC]">
+                          Saved Maps & Backend Validation
+                        </span>
+                        {activeMapRef && (
+                          <span className="text-[10px] font-mono text-[#F7B955]">
+                            {activeMapRef.name} · r{activeMapRef.revision}
+                          </span>
+                        )}
+                      </div>
+                      {serverMaps.length > 0 && onSelectServerMap && (
+                        <select
+                          aria-label="Load saved server map"
+                          defaultValue=""
+                          onChange={(e) => {
+                            const found = serverMaps.find((m) => m.id === e.target.value);
+                            if (found) onSelectServerMap(found);
+                          }}
+                          className="game-input w-full h-8 text-[11px]"
+                        >
+                          <option value="">Load a saved server map ({serverMaps.length})…</option>
+                          {serverMaps.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name} ({m.grid.rows}×{m.grid.cols} · rev {m.revision})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={mapSaveName}
+                          onChange={(e) => setMapSaveName(e.target.value)}
+                          placeholder="Saved map name"
+                          className="game-input flex-1 h-8 text-[11px]"
+                        />
+                        {onSaveServerMap && (
+                          <button
+                            type="button"
+                            disabled={serverBusy || !mapSaveName.trim()}
+                            onClick={async () => {
+                              setServerBusy(true);
+                              setServerFeedback(null);
+                              try {
+                                await onSaveServerMap(mapSaveName.trim());
+                                setServerFeedback('Saved map to server archive.');
+                              } catch (err) {
+                                setServerFeedback(err instanceof Error ? err.message : 'Save failed');
+                              } finally {
+                                setServerBusy(false);
+                              }
+                            }}
+                            className="h-8 px-2.5 bg-[#141210] hover:bg-[#29241F] border border-[#554633] text-[#F5EBD8] text-[10px] font-mono flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                          >
+                            <Save className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
+                            <span>Save Map</span>
+                          </button>
+                        )}
+                        {onValidateGrid && (
+                          <button
+                            type="button"
+                            disabled={serverBusy}
+                            onClick={async () => {
+                              setServerBusy(true);
+                              setServerFeedback(null);
+                              try {
+                                const msg = await onValidateGrid();
+                                setServerFeedback(msg);
+                              } catch (err) {
+                                setServerFeedback(err instanceof Error ? err.message : 'Validation failed');
+                              } finally {
+                                setServerBusy(false);
+                              }
+                            }}
+                            className="h-8 px-2.5 bg-[#141210] hover:bg-[#29241F] border border-[#9BC5AC]/50 text-[#9BC5AC] text-[10px] font-mono flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                          >
+                            <ShieldCheck className="w-3 h-3" aria-hidden="true" />
+                            <span>Validate</span>
+                          </button>
+                        )}
+                      </div>
+                      {serverFeedback && (
+                        <div className="text-[10px] font-mono text-[#C8B99F]">{serverFeedback}</div>
+                      )}
+                    </section>
+                  )}
+
+                  {authenticated && onChangeExecutionMode && (
+                    <div className="bg-[#090909] border border-[#3A3026] p-3 space-y-2">
+                      <div className="flex items-center justify-between text-[10px] font-mono">
+                        <span className="uppercase tracking-[0.1em] text-[#C8B99F]">
+                          Execution Engine Mode
+                        </span>
+                        <span className={hasReadyProvider(capabilities) ? 'text-[#7AD7A6]' : 'text-[#F7B955]'}>
+                          {hasReadyProvider(capabilities) ? 'LLM READY' : 'NO LLM KEY IN .ENV'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onChangeExecutionMode('live_debate')}
+                          className={`h-8 px-2 border text-[10px] font-mono cursor-pointer ${
+                            executionMode === 'live_debate'
+                              ? 'bg-[#29241F] border-[#F7B955] text-[#F5EBD8]'
+                              : 'bg-[#141210] border-[#3A3026] text-[#C8B99F]'
+                          }`}
+                        >
+                          Live AI Debate (SSE)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onChangeExecutionMode('server_preview')}
+                          className={`h-8 px-2 border text-[10px] font-mono cursor-pointer ${
+                            executionMode === 'server_preview'
+                              ? 'bg-[#29241F] border-[#9BC5AC] text-[#F5EBD8]'
+                              : 'bg-[#141210] border-[#3A3026] text-[#C8B99F]'
+                          }`}
+                        >
+                          Python Nav Preview
+                        </button>
+                      </div>
+                      {executionMode === 'live_debate' && !hasReadyProvider(capabilities) && (
+                        <p className="text-[10px] font-mono text-[#F7B955] leading-snug">
+                          Backend reports no configured Groq/Gemini API key. Live AI Debate will record PROVIDER_NOT_CONFIGURED; switch to Python Nav Preview for instant server routes without LLM keys.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {liveRunError && (
+                    <div role="alert" className="p-2.5 bg-[#FF8B83]/10 border border-[#FF8B83]/60 text-[11px] font-mono text-[#FF8B83]">
+                      {liveRunError}
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     onClick={onLaunchSimulation}
-                    className="w-full h-9 bg-[#F7B955] hover:bg-[#FFD78D] text-[#080706] text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    disabled={isRunning}
+                    className="w-full h-9 bg-[#F7B955] hover:bg-[#FFD78D] text-[#080706] text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    <span>Launch Multi-Agent Analysis</span>
+                    <span>
+                      {isRunning
+                        ? 'Running Mission...'
+                        : authenticated && executionMode === 'live_debate'
+                        ? 'Launch Live AI Debate'
+                        : authenticated && executionMode === 'server_preview'
+                        ? 'Run Python Server Preview'
+                        : 'Launch Multi-Agent Analysis'}
+                    </span>
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
@@ -796,6 +1031,13 @@ export function MissionLab({
                   onReplayRound={onReplayDebateRound}
                   onSkipToVerdict={onSkipToVerdict}
                   onProceedToVerdict={onProceedToVerdict}
+                  canIntervene={Boolean(
+                    liveRunStatus &&
+                      ['RUNNING', 'QUEUED', 'PAUSED'].includes(liveRunStatus) &&
+                      simulation.serverSessionId
+                  )}
+                  onSubmitChallenge={onSubmitChallenge}
+                  onRequestRound={onRequestRound}
                 />
               )}
 
@@ -819,6 +1061,10 @@ export function MissionLab({
                   onReturnToOverview={onReturnToOverview}
                   onSaveMissionReport={onSaveMissionReport}
                   isReportSaved={isReportSaved}
+                  onExportDebate={onExportDebate}
+                  onRerunDebate={onRerunDebate}
+                  onReplanDebate={onReplanDebate}
+                  onOverrideCandidate={onOverrideCandidate}
                 />
               )}
             </motion.div>

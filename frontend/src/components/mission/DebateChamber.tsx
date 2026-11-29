@@ -35,6 +35,9 @@ interface DebateChamberProps {
   onReplayRound: (roundNumber: 1 | 2 | 3 | 4) => void;
   onSkipToVerdict: () => void;
   onProceedToVerdict: () => void;
+  canIntervene?: boolean;
+  onSubmitChallenge?: (reason: string) => Promise<void>;
+  onRequestRound?: (reason: string) => Promise<void>;
 }
 
 const COORD_TOKEN_REGEX = /\b([A-T])-(\d{2})\b/g;
@@ -77,8 +80,14 @@ export function DebateChamber({
   onReplayRound,
   onSkipToVerdict,
   onProceedToVerdict,
+  canIntervene = false,
+  onSubmitChallenge,
+  onRequestRound,
 }: DebateChamberProps) {
   const [roundFilter, setRoundFilter] = useState<'all' | 1 | 2 | 3 | 4>('all');
+  const [interventionReason, setInterventionReason] = useState('');
+  const [interventionBusy, setInterventionBusy] = useState(false);
+  const [interventionNotice, setInterventionNotice] = useState<string | null>(null);
 
   const totalEntries = simulation.debateLog.length;
   const clampedCount = Math.max(0, Math.min(totalEntries, visibleDebateCount));
@@ -558,6 +567,74 @@ export function DebateChamber({
           );
         })}
       </div>
+
+      {/* Live Operator Intervention Controls (when attached to running backend debate) */}
+      {canIntervene && (onSubmitChallenge || onRequestRound) && (
+        <div className="bg-[#090909] border border-[#3A3026] p-3 space-y-2">
+          <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#F7B955]">
+            Operator Intervention (Live Graph)
+          </div>
+          <input
+            type="text"
+            maxLength={400}
+            value={interventionReason}
+            onChange={(e) => setInterventionReason(e.target.value)}
+            placeholder="Challenge corridor margin or request another verification round..."
+            className="game-input w-full text-[11px]"
+          />
+          <div className="flex items-center gap-2">
+            {onSubmitChallenge && (
+              <button
+                type="button"
+                disabled={interventionBusy || !interventionReason.trim()}
+                onClick={async () => {
+                  if (!interventionReason.trim()) return;
+                  setInterventionBusy(true);
+                  setInterventionNotice(null);
+                  try {
+                    await onSubmitChallenge(interventionReason.trim());
+                    setInterventionReason('');
+                    setInterventionNotice('Challenge queued for worker resolution.');
+                  } catch (err) {
+                    setInterventionNotice(err instanceof Error ? err.message : 'Challenge failed');
+                  } finally {
+                    setInterventionBusy(false);
+                  }
+                }}
+                className="flex-1 h-7 px-2 bg-[#141210] hover:bg-[#29241F] border border-[#554633] text-[#F5EBD8] text-[10px] font-mono cursor-pointer disabled:opacity-45"
+              >
+                Submit Challenge
+              </button>
+            )}
+            {onRequestRound && (
+              <button
+                type="button"
+                disabled={interventionBusy || !interventionReason.trim()}
+                onClick={async () => {
+                  if (!interventionReason.trim()) return;
+                  setInterventionBusy(true);
+                  setInterventionNotice(null);
+                  try {
+                    await onRequestRound(interventionReason.trim());
+                    setInterventionReason('');
+                    setInterventionNotice('Extra round request queued.');
+                  } catch (err) {
+                    setInterventionNotice(err instanceof Error ? err.message : 'Request failed');
+                  } finally {
+                    setInterventionBusy(false);
+                  }
+                }}
+                className="flex-1 h-7 px-2 bg-[#141210] hover:bg-[#29241F] border border-[#F7B955]/50 text-[#F7B955] text-[10px] font-mono cursor-pointer disabled:opacity-45"
+              >
+                Request Extra Round
+              </button>
+            )}
+          </div>
+          {interventionNotice && (
+            <div className="text-[10px] font-mono text-[#9BC5AC]">{interventionNotice}</div>
+          )}
+        </div>
+      )}
 
       {/* Debate Concluded Transition Dossier */}
       {debateConcluded && (

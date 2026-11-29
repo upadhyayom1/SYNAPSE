@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Check,
   Crosshair,
+  MapPin,
   Plus,
   X,
 } from 'lucide-react';
@@ -12,6 +13,7 @@ import type {
   ScenarioPreset,
 } from '../types/simulation';
 import type { AggregateStats } from '../data/mockArchive';
+import { hasReadyProvider, type Capabilities, type MapView, type Scenario } from '../api/mappers';
 import { AgentGlyph } from './AgentGlyph';
 import { MapThumbnail } from './MapArt';
 import { ClockworkScene } from './ClockworkScene';
@@ -24,6 +26,12 @@ interface OverviewDashboardProps {
   onLaunchPreset: (preset: ScenarioPreset) => void;
   onInspectRecord: (recordId: string) => void;
   onOpenSection: (section: AppSection) => void;
+  authenticated?: boolean;
+  capabilities?: Capabilities | null;
+  serverMaps?: MapView[];
+  serverScenarios?: Scenario[];
+  onLaunchServerMap?: (map: MapView) => void;
+  onLaunchServerScenario?: (scenario: Scenario) => void;
 }
 
 function outcomeLabel(record: MissionRecord): { text: string; tone: string } {
@@ -51,7 +59,14 @@ export function OverviewDashboard({
   onLaunchPreset,
   onInspectRecord,
   onOpenSection,
+  authenticated = false,
+  capabilities,
+  serverMaps = [],
+  serverScenarios = [],
+  onLaunchServerMap,
+  onLaunchServerScenario,
 }: OverviewDashboardProps) {
+  const providerReady = hasReadyProvider(capabilities);
   const totalAgentWins = Math.max(1, stats.efficiencyWins + stats.safetyWins);
   const effWinPct = Math.round((stats.efficiencyWins / totalAgentWins) * 100);
   const safWinPct = Math.round((stats.safetyWins / totalAgentWins) * 100);
@@ -120,9 +135,60 @@ export function OverviewDashboard({
                 Compare experiments <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
-            <p className="mt-5 text-[10px] font-mono text-[#C8B99F]">LOCAL ALGORITHM DEMO · 2–8 PLANNERS · EDITABLE WORLDS</p>
+            <p className="mt-5 text-[10px] font-mono text-[#C8B99F]">
+              {authenticated
+                ? providerReady
+                  ? `CONNECTED BACKEND · DEBATE WORKER ${capabilities?.workers?.debate ? 'ONLINE' : 'STANDBY'} · 2–8 PLANNERS`
+                  : `CONNECTED BACKEND · PYTHON NAVIGATION PREVIEW READY · CONFIGURE LLM KEY FOR AI DEBATE`
+                : 'LOCAL ALGORITHM DEMO · 2–8 PLANNERS · EDITABLE WORLDS'}
+            </p>
           </div>
         </section>
+
+        {authenticated && capabilities && (
+          <section className="bg-[#191715] border border-[#3A3026] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-[#9C8C76] uppercase tracking-[0.08em]">BACKEND TELEMETRY</span>
+              <span className={capabilities.workers?.debate ? 'text-[#7AD7A6]' : 'text-[#FF8B83]'}>
+                DEBATE WORKER: {capabilities.workers?.debate ? 'READY' : 'OFFLINE'}
+              </span>
+              <span className={capabilities.workers?.benchmark ? 'text-[#7AD7A6]' : 'text-[#FF8B83]'}>
+                BENCHMARK WORKER: {capabilities.workers?.benchmark ? 'READY' : 'OFFLINE'}
+              </span>
+              <span className={providerReady ? 'text-[#7AD7A6]' : 'text-[#F7B955]'}>
+                LLM PROVIDERS:{' '}
+                {capabilities.models.map((m) => `${m.provider}(${m.configured ? 'ready' : 'no key'})`).join(', ')}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {serverScenarios.map((sc) =>
+                onLaunchServerScenario ? (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() => onLaunchServerScenario(sc)}
+                    className="h-7 px-2.5 bg-[#090909] hover:bg-[#29241F] border border-[#3A3026] hover:border-[#F7B955] text-[#C8B99F] hover:text-[#F5EBD8] text-[10px] cursor-pointer"
+                  >
+                    Scenario: {sc.name}
+                  </button>
+                ) : null
+              )}
+              {serverMaps.slice(0, 3).map((mp) =>
+                onLaunchServerMap ? (
+                  <button
+                    key={mp.id}
+                    type="button"
+                    onClick={() => onLaunchServerMap(mp)}
+                    className="h-7 px-2.5 bg-[#090909] hover:bg-[#29241F] border border-[#554633] text-[#F7B955] text-[10px] flex items-center gap-1 cursor-pointer"
+                  >
+                    <MapPin className="w-3 h-3" aria-hidden="true" />
+                    <span>{mp.name} (r{mp.revision})</span>
+                  </button>
+                ) : null
+              )}
+            </div>
+          </section>
+        )}
 
         {/* Compact Technical KPI Telemetry Strip */}
         {records.length > 0 && <section

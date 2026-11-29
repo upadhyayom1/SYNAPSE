@@ -3,7 +3,10 @@ import {
   Check,
   Copy,
   Crosshair,
+  Download,
+  Edit3,
   Filter,
+  Trash2,
   X,
 } from 'lucide-react';
 import type {
@@ -21,6 +24,12 @@ interface DebateArchiveProps {
   onSelectRecord: (id: string) => void;
   onCloneToLab: (record: MissionRecord) => void;
   settings: AppSettings;
+  authenticated?: boolean;
+  hasMoreRecords?: boolean;
+  onLoadMoreRecords?: () => Promise<void>;
+  onRenameRecord?: (sessionId: string, title: string, metadataVersion: number) => Promise<void>;
+  onDeleteRecord?: (sessionId: string) => Promise<void>;
+  onExportRecord?: (sessionId: string, format: 'json' | 'csv') => Promise<void>;
 }
 
 type WinnerFilter = 'all' | 'efficiency' | 'safety' | 'infeasible';
@@ -53,12 +62,20 @@ export function DebateArchive({
   onSelectRecord,
   onCloneToLab,
   settings,
+  authenticated = false,
+  hasMoreRecords = false,
+  onLoadMoreRecords,
+  onRenameRecord,
+  onDeleteRecord,
+  onExportRecord,
 }: DebateArchiveProps) {
   const [winnerFilter, setWinnerFilter] = useState<WinnerFilter>('all');
   const [revisedOnly, setRevisedOnly] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<'transcript' | 'rubric'>('transcript');
   const [showBaselinePreview, setShowBaselinePreview] = useState(true);
   const [highlightedCoord, setHighlightedCoord] = useState<Coord | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const filteredRecords = useMemo(() => {
     return records.filter((rec) => {
@@ -273,32 +290,137 @@ export function DebateArchive({
               </tbody>
             </table>
           </div>
+          {hasMoreRecords && onLoadMoreRecords && (
+            <div className="p-3 bg-[#141210] border-t border-[#3A3026] flex justify-center">
+              <button
+                type="button"
+                onClick={() => void onLoadMoreRecords()}
+                className="h-8 px-4 bg-[#090909] hover:bg-[#29241F] border border-[#554633] text-[#C8B99F] hover:text-[#F5EBD8] text-[11px] font-mono cursor-pointer"
+              >
+                Load Older Archived Sessions
+              </button>
+            </div>
+          )}
         </section>
 
         {/* Right: Complete Historical Debate & Map Inspector */}
         {activeRecord && grid && (
           <aside className="bg-[#191715] flex flex-col min-h-0 xl:overflow-hidden">
             {/* Inspector Header */}
-            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between gap-3 shrink-0">
+            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between gap-2 shrink-0 flex-wrap">
               <div className="min-w-0">
                 <div className="text-[10px] font-mono text-[#C8B99F] uppercase tracking-[0.1em]">
                   {activeRecord.missionCode} · {activeRecord.sectorCode} ·{' '}
                   {activeRecord.timestamp}
                 </div>
-                <h2 className="font-display text-[15px] font-semibold text-[#F5EBD8] truncate">
-                  {activeRecord.scenarioName}
-                </h2>
+                {renameDraft !== null ? (
+                  <form
+                    className="flex items-center gap-1.5 mt-1"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!activeRecord.serverSessionId || !onRenameRecord) return;
+                      setActionError(null);
+                      try {
+                        await onRenameRecord(
+                          activeRecord.serverSessionId,
+                          renameDraft,
+                          activeRecord.metadataVersion ?? 1
+                        );
+                        setRenameDraft(null);
+                      } catch (err) {
+                        setActionError(err instanceof Error ? err.message : 'Rename failed');
+                      }
+                    }}
+                  >
+                    <input
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      className="game-input h-7 text-[12px]"
+                    />
+                    <button type="submit" className="h-7 px-2 bg-[#F7B955] text-[#080706] text-[10px] font-mono font-semibold cursor-pointer">
+                      Save
+                    </button>
+                    <button type="button" onClick={() => setRenameDraft(null)} className="h-7 px-2 border border-[#3A3026] text-[10px] font-mono text-[#C8B99F] cursor-pointer">
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <h2 className="font-display text-[15px] font-semibold text-[#F5EBD8] truncate">
+                    {activeRecord.scenarioName}
+                  </h2>
+                )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => onCloneToLab(activeRecord)}
-                className="h-8 px-3 bg-[#090909] hover:bg-[#29241F] border border-[#806B50] hover:border-[#F7B955] text-[#F5EBD8] text-[11px] font-mono rounded-[2px] flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
-              >
-                <Copy className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
-                <span>Clone to Lab</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                {authenticated && activeRecord.serverSessionId && activeRecord.archiveStatus === 'COMMITTED' && (
+                  <>
+                    {onRenameRecord && (
+                      <button
+                        type="button"
+                        onClick={() => setRenameDraft(activeRecord.scenarioName)}
+                        title="Rename run"
+                        className="h-8 px-2 bg-[#090909] hover:bg-[#29241F] border border-[#3A3026] text-[#C8B99F] hover:text-[#F5EBD8] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit3 className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                    {onExportRecord && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void onExportRecord(activeRecord.serverSessionId!, 'json')}
+                          className="h-8 px-2 bg-[#090909] hover:bg-[#29241F] border border-[#3A3026] text-[#C8B99F] hover:text-[#F5EBD8] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" aria-hidden="true" />
+                          <span>JSON</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onExportRecord(activeRecord.serverSessionId!, 'csv')}
+                          className="h-8 px-2 bg-[#090909] hover:bg-[#29241F] border border-[#3A3026] text-[#C8B99F] hover:text-[#F5EBD8] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" aria-hidden="true" />
+                          <span>CSV</span>
+                        </button>
+                      </>
+                    )}
+                    {onDeleteRecord && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setActionError(null);
+                          try {
+                            await onDeleteRecord(activeRecord.serverSessionId!);
+                          } catch (err) {
+                            setActionError(err instanceof Error ? err.message : 'Delete failed');
+                          }
+                        }}
+                        title="Delete archived run"
+                        className="h-8 px-2 bg-[#090909] hover:bg-[#422526] border border-[#3A3026] text-[#FF8B83] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onCloneToLab(activeRecord)}
+                  className="h-8 px-3 bg-[#090909] hover:bg-[#29241F] border border-[#806B50] hover:border-[#F7B955] text-[#F5EBD8] text-[11px] font-mono rounded-[2px] flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap"
+                >
+                  <Copy className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
+                  <span>Clone to Lab</span>
+                </button>
+              </div>
             </div>
+            {actionError && (
+              <div className="px-4 py-1.5 bg-[#FF8B83]/10 border-b border-[#FF8B83]/50 text-[11px] font-mono text-[#FF8B83]">
+                {actionError}
+              </div>
+            )}
 
             {/* Compact Synchronized Tactical Map Preview */}
             <div className="p-3 bg-[#080706] border-b border-[#3A3026] shrink-0">

@@ -1,13 +1,32 @@
 import { useMemo, useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, Download, Play, Square, X } from 'lucide-react';
 import type { MissionRecord } from '../types/simulation';
 import type { AggregateStats } from '../data/mockArchive';
+import type {
+  BenchmarkDetail,
+  BenchmarkRunRecord,
+  Capabilities,
+  RunSummary,
+  Scenario,
+} from '../api/mappers';
+import { hasReadyProvider } from '../api/mappers';
 import { AgentGlyph } from './AgentGlyph';
 
 interface BenchmarksViewProps {
   records: MissionRecord[];
   stats: AggregateStats;
   onInspectRecord: (recordId: string) => void;
+  authenticated?: boolean;
+  capabilities?: Capabilities | null;
+  scenarios?: Scenario[];
+  benchmarkRuns?: RunSummary[];
+  activeBenchmark?: BenchmarkDetail | null;
+  activeBenchmarkTrials?: BenchmarkRunRecord[];
+  benchmarkLiveStatus?: string | null;
+  onLaunchBenchmark?: (scenarioId: string, title: string, seedsCsv: string) => Promise<void>;
+  onSelectBenchmark?: (sid: string) => Promise<void>;
+  onCancelBenchmark?: (sid: string, expectedVersion: number) => Promise<void>;
+  onExportBenchmark?: (sid: string, format: 'json' | 'csv') => Promise<void>;
 }
 
 type ChartMetric =
@@ -75,8 +94,24 @@ export function BenchmarksView({
   records,
   stats,
   onInspectRecord,
+  authenticated = false,
+  capabilities,
+  scenarios = [],
+  benchmarkRuns = [],
+  activeBenchmark,
+  activeBenchmarkTrials = [],
+  benchmarkLiveStatus,
+  onLaunchBenchmark,
+  onSelectBenchmark,
+  onCancelBenchmark,
+  onExportBenchmark,
 }: BenchmarksViewProps) {
   const [selectedMetric, setSelectedMetric] = useState<ChartMetric>('weightedCost');
+  const [scenarioId, setScenarioId] = useState<string>(scenarios[0]?.id ?? 'warehouse');
+  const [benchTitle, setBenchTitle] = useState('Warehouse 3-Arm Benchmark');
+  const [seedsCsv, setSeedsCsv] = useState('42');
+  const [benchBusy, setBenchBusy] = useState(false);
+  const [benchError, setBenchError] = useState<string | null>(null);
 
   const feasibleRecords = useMemo(
     () => records.filter((r) => r.simulation.verdict.feasible),
@@ -101,19 +136,21 @@ export function BenchmarksView({
 
   // Pareto frontier scatter data (Distance vs Mean Clearance)
   const scatterData = useMemo(() => {
-    const pts = feasibleRecords.map((rec) => {
-      const ma = rec.simulation.selectedProposal!.metrics!;
-      const ba = rec.simulation.baselineProposal.metrics!;
-      return {
-        id: rec.id,
-        code: rec.missionCode,
-        maDist: ma.distance,
-        maClr: ma.meanClearance,
-        baDist: ba.distance,
-        baClr: ba.meanClearance,
-        winner: rec.simulation.verdict.selectedAgent,
-      };
-    });
+    const pts = feasibleRecords
+      .filter((rec) => rec.simulation.selectedProposal?.metrics && rec.simulation.baselineProposal.metrics)
+      .map((rec) => {
+        const ma = rec.simulation.selectedProposal!.metrics!;
+        const ba = rec.simulation.baselineProposal.metrics!;
+        return {
+          id: rec.id,
+          code: rec.missionCode,
+          maDist: ma.distance,
+          maClr: ma.meanClearance,
+          baDist: ba.distance,
+          baClr: ba.meanClearance,
+          winner: rec.simulation.verdict.selectedAgent,
+        };
+      });
     const maxDist = Math.max(24, ...pts.flatMap((p) => [p.maDist, p.baDist])) + 2;
     const minDist = Math.max(0, Math.min(14, ...pts.flatMap((p) => [p.maDist, p.baDist])) - 2);
     const maxClr = Math.max(3.5, ...pts.flatMap((p) => [p.maClr, p.baClr])) + 0.4;
@@ -642,6 +679,211 @@ export function BenchmarksView({
             </table>
           </div>
         </section>
+
+        {authenticated && (
+          <section className="bg-[#191715] border border-[#3A3026]">
+            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
+                  Server Multi-Arm Benchmark Experiments (Modes A / B / C)
+                </h2>
+                <p className="text-[11px] text-[#C8B99F]">
+                  Queue background ARQ benchmark trials comparing Single-Agent Baseline (A), Multi-Agent No-Debate (B), and Full Debate (C).
+                </p>
+              </div>
+              {benchmarkLiveStatus && (
+                <span className="text-[10px] font-mono px-2 py-0.5 bg-[#090909] border border-[#F7B955]/50 text-[#F7B955]">
+                  STREAM: {benchmarkLiveStatus.toUpperCase()}
+                </span>
+              )}
+            </div>
+
+            <div className="p-4 space-y-4">
+              {onLaunchBenchmark && (
+                <form
+                  className="bg-[#090909] border border-[#3A3026] p-3.5 grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (benchBusy) return;
+                    setBenchBusy(true);
+                    setBenchError(null);
+                    try {
+                      await onLaunchBenchmark(
+                        scenarioId || scenarios[0]?.id || 'warehouse',
+                        benchTitle.trim() || 'Server Benchmark',
+                        seedsCsv
+                      );
+                    } catch (err) {
+                      setBenchError(err instanceof Error ? err.message : 'Failed to start benchmark');
+                    } finally {
+                      setBenchBusy(false);
+                    }
+                  }}
+                >
+                  <label className="text-[10px] font-mono text-[#C8B99F] space-y-1">
+                    <span>SCENARIO</span>
+                    <select
+                      value={scenarioId}
+                      onChange={(e) => setScenarioId(e.target.value)}
+                      className="game-input w-full text-[12px]"
+                    >
+                      {(scenarios.length > 0 ? scenarios : [{ id: 'warehouse', name: 'Warehouse aisle' }]).map((sc) => (
+                        <option key={sc.id} value={sc.id}>{sc.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-[10px] font-mono text-[#C8B99F] space-y-1">
+                    <span>BENCHMARK TITLE</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={benchTitle}
+                      onChange={(e) => setBenchTitle(e.target.value)}
+                      className="game-input w-full text-[12px]"
+                    />
+                  </label>
+                  <label className="text-[10px] font-mono text-[#C8B99F] space-y-1">
+                    <span>SEEDS (CSV)</span>
+                    <input
+                      type="text"
+                      value={seedsCsv}
+                      onChange={(e) => setSeedsCsv(e.target.value)}
+                      placeholder="42, 43"
+                      className="game-input w-full text-[12px]"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={benchBusy || !hasReadyProvider(capabilities) || !capabilities?.workers?.benchmark}
+                    className="h-9 px-3 bg-[#F7B955] hover:bg-[#FFD78D] text-[#080706] text-[11px] font-semibold rounded-[2px] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{benchBusy ? 'Queuing...' : 'Run Server Benchmark'}</span>
+                  </button>
+                </form>
+              )}
+
+              {!hasReadyProvider(capabilities) && (
+                <div className="text-[11px] font-mono text-[#F7B955]">
+                  Server multi-arm benchmarks require a configured LLM key (GROQ_API_KEY or GEMINI_API_KEY in .env) and an active benchmark worker.
+                </div>
+              )}
+              {benchError && <div className="text-[11px] font-mono text-[#FF8B83]">{benchError}</div>}
+
+              {benchmarkRuns.length > 0 && (
+                <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4">
+                  <div className="space-y-1.5 max-h-[260px] overflow-y-auto">
+                    {benchmarkRuns.map((run) => {
+                      const selected = activeBenchmark?.summary.sessionId === run.sessionId;
+                      return (
+                        <button
+                          key={run.sessionId}
+                          type="button"
+                          onClick={() => onSelectBenchmark && void onSelectBenchmark(run.sessionId)}
+                          className={`w-full text-left p-2.5 border transition-colors cursor-pointer ${
+                            selected
+                              ? 'bg-[#29241F] border-[#F7B955]'
+                              : 'bg-[#090909] border-[#3A3026] hover:border-[#806B50]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-[10px] font-mono">
+                            <span className="text-[#F5EBD8]">{run.sessionId.slice(0, 12)}</span>
+                            <span className={run.status === 'COMPLETED' ? 'text-[#7AD7A6]' : run.status === 'FAILED' ? 'text-[#FF8B83]' : 'text-[#F7B955]'}>
+                              {run.status}
+                            </span>
+                          </div>
+                          <div className="text-[12px] text-[#F5EBD8] truncate mt-0.5">{run.title}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {activeBenchmark ? (
+                    <div className="bg-[#090909] border border-[#3A3026] p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2B251F] pb-2">
+                        <div>
+                          <div className="text-[12px] font-semibold text-[#F5EBD8]">
+                            {activeBenchmark.summary.title}
+                          </div>
+                          <div className="text-[10px] font-mono text-[#9C8C76]">
+                            {activeBenchmark.summary.status} · {activeBenchmark.summary.archiveStatus}
+                            {activeBenchmark.errorCode ? ` · ${activeBenchmark.errorCode}` : ''}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {onCancelBenchmark && !['COMPLETED', 'FAILED', 'CANCELLED'].includes(activeBenchmark.summary.status) && (
+                            <button
+                              type="button"
+                              onClick={() => void onCancelBenchmark(activeBenchmark.summary.sessionId, 1)}
+                              className="h-7 px-2.5 bg-[#141210] border border-[#FF8B83]/60 text-[#FF8B83] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                            >
+                              <Square className="w-3 h-3" aria-hidden="true" />
+                              <span>Cancel</span>
+                            </button>
+                          )}
+                          {onExportBenchmark && activeBenchmark.summary.archiveStatus === 'COMMITTED' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void onExportBenchmark(activeBenchmark.summary.sessionId, 'json')}
+                                className="h-7 px-2.5 bg-[#141210] border border-[#3A3026] text-[#C8B99F] hover:text-[#F5EBD8] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                              >
+                                <Download className="w-3 h-3" aria-hidden="true" />
+                                <span>JSON</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void onExportBenchmark(activeBenchmark.summary.sessionId, 'csv')}
+                                className="h-7 px-2.5 bg-[#141210] border border-[#3A3026] text-[#C8B99F] hover:text-[#F5EBD8] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                              >
+                                <Download className="w-3 h-3" aria-hidden="true" />
+                                <span>CSV</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {activeBenchmarkTrials.length > 0 ? (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left font-mono text-[11px] tabular-nums">
+                            <thead>
+                              <tr className="text-[9px] text-[#9C8C76] border-b border-[#2B251F]">
+                                <th className="py-1.5 pr-2">MODE</th>
+                                <th className="py-1.5 pr-2">STATUS</th>
+                                <th className="py-1.5 pr-2">DIST</th>
+                                <th className="py-1.5 pr-2">CLR</th>
+                                <th className="py-1.5 pr-2">SCORE</th>
+                                <th className="py-1.5">LATENCY</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#1D1B18]">
+                              {activeBenchmarkTrials.map((trial) => (
+                                <tr key={trial.runId}>
+                                  <td className="py-1.5 pr-2 text-[#F5EBD8]">{trial.mode}</td>
+                                  <td className="py-1.5 pr-2 text-[#C8B99F]">{trial.status}</td>
+                                  <td className="py-1.5 pr-2 text-[#F5EBD8]">{trial.distanceM ?? '—'}</td>
+                                  <td className="py-1.5 pr-2 text-[#9BC5AC]">{trial.minClearanceM ?? '—'}</td>
+                                  <td className="py-1.5 pr-2 text-[#F7B955]">{trial.selectedScore?.toFixed(1) ?? '—'}</td>
+                                  <td className="py-1.5 text-[#C8B99F]">{trial.endToEndLatencyMs.toFixed(0)}ms</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="text-[11px] font-mono text-[#9C8C76]">
+                          Select a completed benchmark run to view archived trial telemetry.
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );

@@ -1,17 +1,36 @@
-import { useMemo } from 'react';
-import { ArrowRight, Check, ShieldAlert } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowRight, Check, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import type { MissionRecord } from '../types/simulation';
+import type { Agent } from '../api/types';
+import { pickModelProfile, type Capabilities, type PresetView } from '../api/mappers';
 import { AgentGlyph } from './AgentGlyph';
 
 interface AgentRegistryProps {
   records: MissionRecord[];
   onLaunchMissionLab: () => void;
+  authenticated?: boolean;
+  presets?: PresetView[];
+  capabilities?: Capabilities | null;
+  onCreatePreset?: (name: string, agent: Agent) => Promise<void>;
+  onDeletePreset?: (id: string) => Promise<void>;
 }
 
 export function AgentRegistry({
   records,
   onLaunchMissionLab,
+  authenticated = false,
+  presets = [],
+  capabilities,
+  onCreatePreset,
+  onDeletePreset,
 }: AgentRegistryProps) {
+  const [presetName, setPresetName] = useState('');
+  const [presetObjective, setPresetObjective] = useState<Agent['objective']>('balanced');
+  const [presetPlanner, setPresetPlanner] = useState<NonNullable<Agent['defaultPlanner']>>('astar');
+  const [presetColor, setPresetColor] = useState('#F7B955');
+  const [presetRoleDesc, setPresetRoleDesc] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [presetError, setPresetError] = useState<string | null>(null);
   const unitTelemetry = useMemo(() => {
     const feasible = records.filter((r) => r.simulation.verdict.feasible);
     const fDiv = Math.max(1, feasible.length);
@@ -386,6 +405,191 @@ export function AgentRegistry({
             <span>ZERO CLEARANCE AWARENESS</span>
           </div>
         </section>
+
+        {authenticated && (
+          <section className="bg-[#191715] border border-[#3A3026]">
+            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
+                  Saved Server Agent Presets
+                </h2>
+                <p className="text-[11px] text-[#C8B99F]">
+                  Create persistent specialized agent configurations stored in MongoDB for multi-agent Mission Lab runs.
+                </p>
+              </div>
+              <span className="text-[10px] font-mono text-[#9C8C76] tabular-nums">
+                {presets.length} PRESETS
+              </span>
+            </div>
+
+            <div className="p-4 grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-4">
+              <div className="space-y-2">
+                {presets.length === 0 ? (
+                  <div className="p-4 bg-[#090909] border border-[#3A3026] text-[12px] font-mono text-[#9C8C76]">
+                    No custom presets stored on server yet. Default Efficiency & Safety roster remains active.
+                  </div>
+                ) : (
+                  presets.map((preset) => (
+                    <div
+                      key={preset.id}
+                      className="p-3 bg-[#090909] border border-[#3A3026] flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="w-2.5 h-2.5 inline-block shrink-0"
+                            style={{ backgroundColor: preset.agent.color ?? '#F7B955' }}
+                          />
+                          <span className="text-[13px] font-semibold text-[#F5EBD8] truncate">
+                            {preset.name}
+                          </span>
+                          <span className="text-[10px] font-mono text-[#9C8C76]">
+                            rev {preset.revision}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-mono text-[#C8B99F]">
+                          {preset.agent.objective} · {preset.agent.defaultPlanner ?? 'astar'} ·{' '}
+                          {preset.agent.modelProfile?.modelId ?? 'default'}
+                        </div>
+                      </div>
+                      {onDeletePreset && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setPresetError(null);
+                            try {
+                              await onDeletePreset(preset.id);
+                            } catch (err) {
+                              setPresetError(err instanceof Error ? err.message : 'Delete failed');
+                            }
+                          }}
+                          className="h-7 px-2 bg-[#141210] hover:bg-[#422526] border border-[#3A3026] text-[#FF8B83] text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <span>Delete</span>
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {onCreatePreset && (
+                <form
+                  className="bg-[#090909] border border-[#3A3026] p-3.5 space-y-3"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!presetName.trim() || busy) return;
+                    setBusy(true);
+                    setPresetError(null);
+                    try {
+                      const slug = presetName
+                        .trim()
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, '_')
+                        .replace(/^_|_$/g, '');
+                      const agent: Agent = {
+                        schemaVersion: 1,
+                        agentId: `agent_${slug || 'custom'}_${Date.now().toString(36)}`,
+                        name: presetName.trim(),
+                        color: presetColor,
+                        objective: presetObjective,
+                        objectiveParams: {},
+                        defaultPlanner: presetPlanner,
+                        allowedPlanners: capabilities?.planners?.length
+                          ? capabilities.planners
+                          : [presetPlanner],
+                        plannerParams: {},
+                        roleDescription: presetRoleDesc.trim(),
+                        modelProfile: pickModelProfile(capabilities),
+                      };
+                      await onCreatePreset(presetName.trim(), agent);
+                      setPresetName('');
+                      setPresetRoleDesc('');
+                    } catch (err) {
+                      setPresetError(err instanceof Error ? err.message : 'Failed to save preset');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#F7B955]">
+                    Create New Server Preset
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="text-[10px] font-mono text-[#C8B99F] space-y-1">
+                      <span>NAME</span>
+                      <input
+                        type="text"
+                        required
+                        maxLength={80}
+                        placeholder="Corner Guard"
+                        value={presetName}
+                        onChange={(e) => setPresetName(e.target.value)}
+                        className="game-input w-full text-[12px]"
+                      />
+                    </label>
+                    <label className="text-[10px] font-mono text-[#C8B99F] space-y-1">
+                      <span>HEX COLOR</span>
+                      <input
+                        type="color"
+                        value={presetColor}
+                        onChange={(e) => setPresetColor(e.target.value)}
+                        className="game-input w-full py-1"
+                      />
+                    </label>
+                    <label className="text-[10px] font-mono text-[#C8B99F] space-y-1">
+                      <span>OBJECTIVE</span>
+                      <select
+                        value={presetObjective}
+                        onChange={(e) => setPresetObjective(e.target.value as Agent['objective'])}
+                        className="game-input w-full text-[12px]"
+                      >
+                        {(capabilities?.objectives ?? ['shortest_path', 'safety', 'balanced', 'least_turns', 'fastest_travel', 'energy_efficiency']).map((obj) => (
+                          <option key={obj} value={obj}>{obj}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-[10px] font-mono text-[#C8B99F] space-y-1">
+                      <span>PLANNER</span>
+                      <select
+                        value={presetPlanner}
+                        onChange={(e) => setPresetPlanner(e.target.value as NonNullable<Agent['defaultPlanner']>)}
+                        className="game-input w-full text-[12px]"
+                      >
+                        {(capabilities?.planners ?? ['astar', 'dijkstra', 'risk_astar', 'multiobj_astar', 'weighted_astar']).map((pl) => (
+                          <option key={pl} value={pl}>{pl}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <label className="block text-[10px] font-mono text-[#C8B99F] space-y-1">
+                    <span>ROLE NOTE</span>
+                    <input
+                      type="text"
+                      maxLength={240}
+                      placeholder="Prefers wide low-risk clearances..."
+                      value={presetRoleDesc}
+                      onChange={(e) => setPresetRoleDesc(e.target.value)}
+                      className="game-input w-full text-[12px]"
+                    />
+                  </label>
+                  {presetError && (
+                    <div className="text-[11px] font-mono text-[#FF8B83]">{presetError}</div>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="h-8 px-3 bg-[#F7B955] hover:bg-[#FFD78D] text-[#080706] text-[11px] font-semibold rounded-[2px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{busy ? 'Saving...' : 'Save Agent Preset'}</span>
+                  </button>
+                </form>
+              )}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );

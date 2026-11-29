@@ -1,5 +1,7 @@
-import { Check, RotateCcw } from 'lucide-react';
+import { useState } from 'react';
+import { Check, KeyRound, LogIn, LogOut, RotateCcw, Shield, Trash2 } from 'lucide-react';
 import type { AppSettings, GridPresetSize } from '../types/simulation';
+import type { AuthResponse, SessionSummary, UsageSummary } from '../api/mappers';
 import { GRID_SIZE_DIMENSIONS } from '../engine/presets';
 
 interface SettingsViewProps {
@@ -8,6 +10,15 @@ interface SettingsViewProps {
   onResetSettings: () => void;
   onApplyToActiveMission: () => void;
   appliedToast: boolean;
+  auth?: AuthResponse | null;
+  usage?: UsageSummary | null;
+  authSessions?: SessionSummary[];
+  onUpdateProfile?: (displayName: string) => Promise<void>;
+  onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
+  onRevokeSession?: (id: string) => Promise<void>;
+  onSignOut?: () => Promise<void>;
+  onSignOutAll?: () => Promise<void>;
+  onOpenSignIn?: () => void;
 }
 
 function ToggleRow({
@@ -54,7 +65,22 @@ export function SettingsView({
   onResetSettings,
   onApplyToActiveMission,
   appliedToast,
+  auth,
+  usage,
+  authSessions = [],
+  onUpdateProfile,
+  onChangePassword,
+  onRevokeSession,
+  onSignOut,
+  onSignOutAll,
+  onOpenSignIn,
 }: SettingsViewProps) {
+  const [displayNameDraft, setDisplayNameDraft] = useState(auth?.user.displayName ?? '');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [accountMessage, setAccountMessage] = useState<string | null>(null);
+  const [accountError, setAccountError] = useState<string | null>(null);
+
   const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     onChangeSettings({ ...settings, [key]: value });
   };
@@ -311,6 +337,218 @@ export function SettingsView({
                   onChange={(v) => update('defaultShowBaseline', v)}
                 />
               </div>
+            </div>
+          </section>
+
+          {/* Panel 4: Account, Sessions & Quota (FastAPI Backend Auth) */}
+          <section className="bg-[#191715] border border-[#3A3026] lg:col-span-2">
+            <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Shield className="w-4 h-4 text-[#F7B955]" aria-hidden="true" />
+                <h2 className="font-display text-[14px] font-semibold text-[#F5EBD8]">
+                  Backend Account, Active Sessions & Storage Usage
+                </h2>
+              </div>
+              {auth ? (
+                <div className="flex items-center gap-2">
+                  {onSignOut && (
+                    <button
+                      type="button"
+                      onClick={() => void onSignOut()}
+                      className="h-7 px-2.5 bg-[#090909] hover:bg-[#29241F] border border-[#3A3026] text-[#C8B99F] hover:text-[#F5EBD8] text-[10px] font-mono rounded-[2px] flex items-center gap-1 cursor-pointer"
+                    >
+                      <LogOut className="w-3 h-3" aria-hidden="true" />
+                      <span>Sign Out</span>
+                    </button>
+                  )}
+                  {onSignOutAll && (
+                    <button
+                      type="button"
+                      onClick={() => void onSignOutAll()}
+                      className="h-7 px-2.5 bg-[#090909] hover:bg-[#422526] border border-[#3A3026] text-[#FF8B83] text-[10px] font-mono rounded-[2px] cursor-pointer"
+                    >
+                      Revoke All Sessions
+                    </button>
+                  )}
+                </div>
+              ) : (
+                onOpenSignIn && (
+                  <button
+                    type="button"
+                    onClick={onOpenSignIn}
+                    className="h-7 px-3 bg-[#F7B955] text-[#080706] text-[11px] font-semibold rounded-[2px] flex items-center gap-1 cursor-pointer"
+                  >
+                    <LogIn className="w-3 h-3" aria-hidden="true" />
+                    <span>Sign In to Backend</span>
+                  </button>
+                )
+              )}
+            </div>
+
+            <div className="p-4">
+              {!auth ? (
+                <p className="text-[12px] text-[#C8B99F]">
+                  Running in local offline demo mode. Sign in to connect persisted MongoDB runs, saved maps, custom agent presets, and multi-arm server benchmarks.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div className="space-y-4">
+                    <div className="text-[11px] font-mono text-[#C8B99F]">
+                      Signed in as <strong className="text-[#F5EBD8]">{auth.user.email}</strong>
+                    </div>
+
+                    {usage && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[10px] tabular-nums">
+                        <div className="p-2 bg-[#080706] border border-[#2B251F]">
+                          <div className="text-[#9C8C76]">ARCHIVED 30D</div>
+                          <div className="text-[14px] text-[#F5EBD8] font-semibold">
+                            {usage.archivedDebatesLast30Days}
+                          </div>
+                        </div>
+                        <div className="p-2 bg-[#080706] border border-[#2B251F]">
+                          <div className="text-[#9C8C76]">ACTIVE DEBATES</div>
+                          <div className="text-[14px] text-[#7AD7A6] font-semibold">
+                            {usage.activeDebates}/{usage.maxActiveDebates}
+                          </div>
+                        </div>
+                        <div className="p-2 bg-[#080706] border border-[#2B251F]">
+                          <div className="text-[#9C8C76]">ACTIVE BENCH</div>
+                          <div className="text-[14px] text-[#F7B955] font-semibold">
+                            {usage.activeBenchmarks}/{usage.maxActiveBenchmarks}
+                          </div>
+                        </div>
+                        <div className="p-2 bg-[#080706] border border-[#2B251F]">
+                          <div className="text-[#9C8C76]">TOKENS 30D</div>
+                          <div className="text-[14px] text-[#F5EBD8] font-semibold">
+                            {usage.modelTokensLast30Days ?? '—'}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {onUpdateProfile && (
+                      <form
+                        className="flex items-end gap-2"
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          setAccountError(null);
+                          setAccountMessage(null);
+                          try {
+                            await onUpdateProfile(displayNameDraft.trim());
+                            setAccountMessage('Profile updated.');
+                          } catch (err) {
+                            setAccountError(err instanceof Error ? err.message : 'Update failed');
+                          }
+                        }}
+                      >
+                        <label className="flex-1 text-[10px] font-mono text-[#C8B99F] space-y-1">
+                          <span>DISPLAY NAME</span>
+                          <input
+                            type="text"
+                            required
+                            maxLength={80}
+                            value={displayNameDraft}
+                            onChange={(e) => setDisplayNameDraft(e.target.value)}
+                            className="game-input w-full text-[12px]"
+                          />
+                        </label>
+                        <button
+                          type="submit"
+                          className="h-9 px-3 bg-[#141210] hover:bg-[#29241F] border border-[#806B50] text-[11px] font-mono text-[#F5EBD8] cursor-pointer"
+                        >
+                          Save Name
+                        </button>
+                      </form>
+                    )}
+
+                    {onChangePassword && (
+                      <form
+                        className="space-y-2 p-3 bg-[#090909] border border-[#3A3026]"
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          setAccountError(null);
+                          setAccountMessage(null);
+                          try {
+                            await onChangePassword(currentPassword, newPassword);
+                            setCurrentPassword('');
+                            setNewPassword('');
+                            setAccountMessage('Password rotated and cookie refreshed.');
+                          } catch (err) {
+                            setAccountError(err instanceof Error ? err.message : 'Password change failed');
+                          }
+                        }}
+                      >
+                        <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase text-[#C8B99F]">
+                          <KeyRound className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
+                          <span>Rotate Password</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="password"
+                            required
+                            placeholder="Current password"
+                            value={currentPassword}
+                            onChange={(e) => setCurrentPassword(e.target.value)}
+                            className="game-input text-[12px]"
+                          />
+                          <input
+                            type="password"
+                            required
+                            minLength={12}
+                            maxLength={128}
+                            placeholder="New password (12+ chars)"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            className="game-input text-[12px]"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="h-8 px-3 bg-[#141210] hover:bg-[#29241F] border border-[#554633] text-[11px] font-mono text-[#F5EBD8] cursor-pointer"
+                        >
+                          Update Password
+                        </button>
+                      </form>
+                    )}
+
+                    {accountMessage && <div className="text-[11px] font-mono text-[#7AD7A6]">{accountMessage}</div>}
+                    {accountError && <div className="text-[11px] font-mono text-[#FF8B83]">{accountError}</div>}
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#C8B99F]">
+                      Active Browser Sessions ({authSessions.length})
+                    </div>
+                    <div className="space-y-1.5 max-h-[240px] overflow-y-auto">
+                      {authSessions.map((sess) => (
+                        <div
+                          key={sess.authSessionId}
+                          className="p-2.5 bg-[#090909] border border-[#3A3026] flex items-center justify-between gap-2 text-[11px] font-mono"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[#F5EBD8] truncate">
+                              {sess.current ? '● Current Session' : `Session ${sess.authSessionId.slice(0, 8)}`}
+                            </div>
+                            <div className="text-[10px] text-[#9C8C76]">
+                              Last active: {new Date(sess.lastSeenAt).toLocaleString()}
+                            </div>
+                          </div>
+                          {onRevokeSession && (
+                            <button
+                              type="button"
+                              onClick={() => void onRevokeSession(sess.authSessionId)}
+                              className="h-7 px-2 bg-[#141210] hover:bg-[#422526] border border-[#3A3026] text-[#FF8B83] text-[10px] flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                              <span>Revoke</span>
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         </div>

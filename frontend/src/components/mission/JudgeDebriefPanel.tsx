@@ -50,6 +50,10 @@ interface JudgeDebriefPanelProps {
   onReturnToOverview: () => void;
   onSaveMissionReport: () => void;
   isReportSaved: boolean;
+  onExportDebate?: (sid: string, format: 'json' | 'csv') => Promise<void>;
+  onRerunDebate?: (sid: string) => Promise<void>;
+  onReplanDebate?: (sid: string) => Promise<void>;
+  onOverrideCandidate?: (sid: string, candidateId: string, reason: string) => Promise<void>;
 }
 
 function formatSigned(val: number | null, suffix = ''): string {
@@ -76,8 +80,16 @@ export function JudgeDebriefPanel({
   onReturnToOverview,
   onSaveMissionReport,
   isReportSaved,
+  onExportDebate,
+  onRerunDebate,
+  onReplanDebate,
+  onOverrideCandidate,
 }: JudgeDebriefPanelProps) {
   const [debriefExpanded, setDebriefExpanded] = useState(stage === 'replay');
+  const [overrideCandidateId, setOverrideCandidateId] = useState('');
+  const [overrideReason, setOverrideReason] = useState('');
+  const [serverActionMsg, setServerActionMsg] = useState<string | null>(null);
+  const [serverActionBusy, setServerActionBusy] = useState(false);
 
   const { verdict, comparison, selectedProposal, baselineProposal, priorities } = simulation;
   const safetyWeight = 100 - priorities.efficiencyWeight;
@@ -785,6 +797,135 @@ export function JudgeDebriefPanel({
           </button>
         </div>
       </div>
+
+      {simulation.serverSessionId && (
+        <div className="bg-[#090909] border border-[#3A3026] p-3 space-y-2.5">
+          <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-[0.12em] text-[#9BC5AC]">
+            <span>SERVER SESSION ARTIFACTS ({simulation.serverStatus ?? 'ARCHIVED'})</span>
+            <span>{simulation.serverSessionId.slice(0, 12)}</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {onExportDebate && simulation.serverStatus === 'COMPLETED' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void onExportDebate(simulation.serverSessionId!, 'json')}
+                  className="h-7 px-2 bg-[#141210] hover:bg-[#29241F] border border-[#3A3026] text-[10px] font-mono text-[#F5EBD8] cursor-pointer"
+                >
+                  Export JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onExportDebate(simulation.serverSessionId!, 'csv')}
+                  className="h-7 px-2 bg-[#141210] hover:bg-[#29241F] border border-[#3A3026] text-[10px] font-mono text-[#F5EBD8] cursor-pointer"
+                >
+                  Export CSV
+                </button>
+              </>
+            )}
+            {onRerunDebate && (
+              <button
+                type="button"
+                disabled={serverActionBusy}
+                onClick={async () => {
+                  setServerActionBusy(true);
+                  setServerActionMsg(null);
+                  try {
+                    await onRerunDebate(simulation.serverSessionId!);
+                  } catch (err) {
+                    setServerActionMsg(err instanceof Error ? err.message : 'Rerun failed');
+                  } finally {
+                    setServerActionBusy(false);
+                  }
+                }}
+                className="h-7 px-2 bg-[#141210] hover:bg-[#29241F] border border-[#554633] text-[10px] font-mono text-[#F7B955] cursor-pointer disabled:opacity-50"
+              >
+                Server Rerun
+              </button>
+            )}
+            {onReplanDebate && (
+              <button
+                type="button"
+                disabled={serverActionBusy}
+                onClick={async () => {
+                  setServerActionBusy(true);
+                  setServerActionMsg(null);
+                  try {
+                    await onReplanDebate(simulation.serverSessionId!);
+                  } catch (err) {
+                    setServerActionMsg(err instanceof Error ? err.message : 'Replan failed');
+                  } finally {
+                    setServerActionBusy(false);
+                  }
+                }}
+                className="h-7 px-2 bg-[#141210] hover:bg-[#29241F] border border-[#554633] text-[10px] font-mono text-[#9BC5AC] cursor-pointer disabled:opacity-50"
+              >
+                Replan Current Grid
+              </button>
+            )}
+          </div>
+
+          {onOverrideCandidate && simulation.serverStatus === 'COMPLETED' && sortedScores.length > 0 && (
+            <form
+              className="pt-2 border-t border-[#2B251F] space-y-1.5"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const targetId = overrideCandidateId || sortedScores[0]?.proposalId;
+                if (!targetId || !overrideReason.trim()) return;
+                setServerActionBusy(true);
+                setServerActionMsg(null);
+                try {
+                  await onOverrideCandidate(simulation.serverSessionId!, targetId, overrideReason.trim());
+                  setOverrideReason('');
+                  setServerActionMsg('Audited human selection recorded.');
+                } catch (err) {
+                  setServerActionMsg(err instanceof Error ? err.message : 'Override failed');
+                } finally {
+                  setServerActionBusy(false);
+                }
+              }}
+            >
+              <div className="text-[9px] font-mono uppercase text-[#9C8C76]">
+                Audited Human Override (Eligible Candidates Only)
+              </div>
+              <select
+                value={overrideCandidateId || sortedScores[0]?.proposalId || ''}
+                onChange={(e) => setOverrideCandidateId(e.target.value)}
+                className="game-input w-full h-8 text-[11px]"
+              >
+                {sortedScores.map((s) => (
+                  <option key={s.proposalId} value={s.proposalId}>
+                    {s.label} ({s.compositeScore.toFixed(1)} pts)
+                  </option>
+                ))}
+              </select>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  required
+                  maxLength={400}
+                  value={overrideReason}
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                  placeholder="Justification for manual route override..."
+                  className="game-input flex-1 h-8 text-[11px]"
+                />
+                <button
+                  type="submit"
+                  disabled={serverActionBusy || !overrideReason.trim()}
+                  className="h-8 px-2.5 bg-[#29241F] hover:bg-[#3A3026] border border-[#F7B955]/60 text-[#F7B955] text-[10px] font-mono cursor-pointer disabled:opacity-45"
+                >
+                  Select
+                </button>
+              </div>
+            </form>
+          )}
+
+          {serverActionMsg && (
+            <div className="text-[10px] font-mono text-[#9BC5AC]">{serverActionMsg}</div>
+          )}
+        </div>
+      )}
 
       {/* Deterministic Gate Badge */}
       <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#080706] border border-[#2B251F] text-[10px] font-mono">
