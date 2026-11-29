@@ -3995,13 +3995,13 @@
                 "type": "null"
               }
             ],
-            "default": "gemini-2.5-flash",
             "title": "Fallbackmodelid"
           },
           "fallbackProvider": {
             "anyOf": [
               {
                 "enum": [
+                  "ollama",
                   "groq",
                   "gemini"
                 ],
@@ -4011,7 +4011,6 @@
                 "type": "null"
               }
             ],
-            "default": "gemini",
             "title": "Fallbackprovider"
           },
           "maxOutputTokens": {
@@ -4031,6 +4030,7 @@
           "provider": {
             "default": "groq",
             "enum": [
+              "ollama",
               "groq",
               "gemini",
               "fake"

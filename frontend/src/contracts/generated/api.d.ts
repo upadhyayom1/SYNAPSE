@@ -1997,16 +1997,10 @@ export interface components {
      * @description Model provider configuration attached to an agent (no API keys).
      */
     ModelProfile: {
-      /**
-       * Fallbackmodelid
-       * @default gemini-2.5-flash
-       */
+      /** Fallbackmodelid */
       fallbackModelId?: string | null;
-      /**
-       * Fallbackprovider
-       * @default gemini
-       */
-      fallbackProvider?: ("groq" | "gemini") | null;
+      /** Fallbackprovider */
+      fallbackProvider?: ("ollama" | "groq" | "gemini") | null;
       /**
        * Maxoutputtokens
        * @default 2048
@@ -2022,7 +2016,7 @@ export interface components {
        * @default groq
        * @enum {string}
        */
-      provider?: "groq" | "gemini" | "fake";
+      provider?: "ollama" | "groq" | "gemini" | "fake";
       /** Seed */
       seed?: number | null;
       /**
