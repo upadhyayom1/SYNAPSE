@@ -10,6 +10,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from pydantic import Field, ValidationError
 
+from app.agents.evidence import EvidenceValidator
 from app.agents.ports import AgentRuntime, NavigationPort
 from app.agents.provider import (
     LLMProviderClient,
@@ -33,7 +34,7 @@ from app.schemas.debate import (
     RequestedAction,
 )
 from app.schemas.navigation import PathResultAdapter
-from app.schemas.trace import AgentExecutionTrace, ToolCallRecord
+from app.schemas.trace import AgentExecutionTrace, RejectedClaimRecord, ToolCallRecord
 from app.tools.context import ToolExecutionContext
 from app.tools.registry import ToolRegistry
 
@@ -77,6 +78,7 @@ class BoundedAgentRuntime(AgentRuntime):
         provider_factory: LLMProviderFactory | None = None,
         provider_overrides: dict[str, LLMProviderClient] | None = None,
         tool_registry: ToolRegistry | None = None,
+        evidence_validator: EvidenceValidator | None = None,
         concurrency_limit: int | None = None,
     ) -> None:
         self._navigation = navigation
@@ -84,6 +86,7 @@ class BoundedAgentRuntime(AgentRuntime):
         self._provider_factory = provider_factory or LLMProviderFactory(self._settings)
         self._provider_overrides = dict(provider_overrides or {})
         self._tool_registry = tool_registry or ToolRegistry()
+        self._evidence_validator = evidence_validator or EvidenceValidator()
         cap = concurrency_limit or self._settings.agent_max_concurrency
         self._semaphore = asyncio.Semaphore(max(1, cap))
 
@@ -141,6 +144,7 @@ class BoundedAgentRuntime(AgentRuntime):
         proposal: AgentProposal | None = None,
         argument: Argument | None = None,
         refined_candidate: PathResultAdapter | None = None,
+        rejected_claims: list[RejectedClaimRecord] | None = None,
         public_explanation: str = "",
         error: SafeAgentError | None = None,
     ) -> AgentPhaseResult:
@@ -169,6 +173,7 @@ class BoundedAgentRuntime(AgentRuntime):
             tool_calls=tool_calls,
             candidate_ids=cand_ids,
             evidence_ids=ev_ids,
+            rejected_claims=rejected_claims or [],
             public_explanation=public_explanation[:2000],
             usage=usage,
             error=error,
@@ -625,8 +630,13 @@ class BoundedAgentRuntime(AgentRuntime):
                 public_explanation=draft.justification,
             )
 
-        ev_ids = list(
+        raw_ev_ids = list(
             dict.fromkeys([cand.verification.evidence_id, *draft.evidence_ids])
+        )
+        validation = self._evidence_validator.validate_claims_and_evidence(
+            claims=draft.claims,
+            evidence_ids=raw_ev_ids,
+            ctx=ctx,
         )
         proposal = AgentProposal(
             session_id=request.session_id,
@@ -640,8 +650,8 @@ class BoundedAgentRuntime(AgentRuntime):
             algorithm=cand.algorithm,
             strategy_summary=draft.strategy_summary,
             justification=draft.justification,
-            claims=draft.claims,
-            evidence_ids=ev_ids,
+            claims=validation.claims,
+            evidence_ids=validation.valid_evidence_ids,
             uncertainty_notes=draft.uncertainty_notes,
         )
         return self._build_result(
@@ -653,6 +663,7 @@ class BoundedAgentRuntime(AgentRuntime):
             tool_calls=tool_records,
             usage=usage,
             proposal=proposal,
+            rejected_claims=validation.rejected_claims,
             public_explanation=proposal.strategy_summary,
         )
 
@@ -804,6 +815,11 @@ class BoundedAgentRuntime(AgentRuntime):
                 response_to_id = only.message_id
                 target_agent_id = target_agent_id or only.speaker_id
 
+        validation = self._evidence_validator.validate_claims_and_evidence(
+            claims=draft.claims,
+            evidence_ids=draft.evidence_ids,
+            ctx=ctx,
+        )
         argument = Argument(
             session_id=request.session_id,
             round_number=max(1, request.round_number),
@@ -815,8 +831,8 @@ class BoundedAgentRuntime(AgentRuntime):
             target_candidate_id=target_candidate_id,
             response_to_message_id=response_to_id,
             summary=draft.summary,
-            claims=draft.claims,
-            evidence_ids=list(dict.fromkeys(draft.evidence_ids)),
+            claims=validation.claims,
+            evidence_ids=validation.valid_evidence_ids,
             requested_action=draft.requested_action,
             uncertainty_notes=draft.uncertainty_notes,
         )
@@ -830,5 +846,6 @@ class BoundedAgentRuntime(AgentRuntime):
             usage=usage,
             argument=argument,
             refined_candidate=refined_cand,
+            rejected_claims=validation.rejected_claims,
             public_explanation=argument.summary,
         )
