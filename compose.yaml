@@ -1,4 +1,45 @@
 services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: robodebate-frontend
+    restart: unless-stopped
+    command:
+      - ./node_modules/.bin/vite
+      - --host
+      - 0.0.0.0
+      - --port
+      - "3000"
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: development
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/vite.config.ts:/app/vite.config.ts
+      - ./frontend/tsconfig.json:/app/tsconfig.json
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - robodebate_net
+    stop_signal: SIGTERM
+    stop_grace_period: 15s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
   backend:
     build:
       context: ./backend
@@ -26,7 +67,7 @@ services:
       APP_PORT: ${APP_PORT:-8000}
       DEBUG: ${DEBUG:-true}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:3000"]}'
+      CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:3000","http://127.0.0.1:3000"]}'
       MONGODB_URI: ${MONGODB_URI:-mongodb://robodebate:robodebate_dev_password@mongodb:27017/robodebate?authSource=admin}
       MONGODB_DATABASE: ${MONGODB_DATABASE:-robodebate}
       MONGODB_CONNECT_TIMEOUT_MS: ${MONGODB_CONNECT_TIMEOUT_MS:-5000}

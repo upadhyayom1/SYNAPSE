@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+.env
+.env.*
+!.env.example
+.git/
+.gitignore
+.DS_Store
+*.log
+.aistudio/
+.vscode/
+.idea/
