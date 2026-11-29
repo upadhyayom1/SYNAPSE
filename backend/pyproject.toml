@@ -4,15 +4,19 @@ version = "0.1.0"
 description = "RoboDebate multi-agent robotic navigation decision-making backend"
 requires-python = ">=3.12"
 dependencies = [
+    "arq>=0.28,<0.29",
+    "email-validator>=2.4.0",
     "fastapi>=0.165.0",
     "langchain-core>=1.8.5",
     "langchain-google-genai>=4.5.3",
     "langchain-groq>=1.2.1",
     "langgraph>=1.2.24",
+    "pwdlib[argon2]>=0.4.2",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "pymongo>=4.20.2",
-    "redis>=8.2.0",
+    "redis>=5.3,<6",
+    "sse-starlette>=3.7.1",
     "uvicorn[standard]>=0.54.0",
 ]
 

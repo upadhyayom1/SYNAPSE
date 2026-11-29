@@ -6,18 +6,25 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI
+
 try:
     from pymongo import AsyncMongoClient
 except ImportError:  # pragma: no cover
+
     class AsyncMongoClient:  # type: ignore
         pass
+
+
 try:
     from redis.asyncio import ConnectionPool, Redis
 except ImportError:  # pragma: no cover
+
     class ConnectionPool:  # type: ignore
         pass
+
     class Redis:  # type: ignore
         pass
+
 
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -33,6 +40,9 @@ from app.database.redis import (
     create_redis_pool,
     verify_redis_connection,
 )
+from app.repositories.platform import ensure_indexes
+from app.streaming.sse import StreamSlots
+from app.workers.queue import queue_client
 
 logger = logging.getLogger(__name__)
 
@@ -75,11 +85,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     redis_pool: ConnectionPool | None = None
     redis_client: Redis | None = None
 
+    queue = None
+    sse_redis = None
     try:
-        mongo_timeout_s = max(
-            settings.mongodb_connect_timeout_ms,
-            settings.mongodb_server_selection_timeout_ms,
-        ) / 1000.0
+        mongo_timeout_s = (
+            max(
+                settings.mongodb_connect_timeout_ms,
+                settings.mongodb_server_selection_timeout_ms,
+            )
+            / 1000.0
+        )
         logger.info(
             "Initializing MongoDB client for %s (db=%s)",
             settings.safe_mongodb_target,
@@ -117,13 +132,26 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         logger.info("Redis connection verified at %s", settings.safe_redis_target)
 
+        await ensure_indexes(mongodb_database)
+        sse_pool = create_redis_pool(
+            settings.model_copy(update={"redis_max_connections": settings.sse_max_connections})
+        )
+        sse_redis = create_redis_client(sse_pool)
+        queue = queue_client(settings)
+        app.state.sse_redis = sse_redis
+        app.state.stream_slots = StreamSlots()
+        app.state.queue = queue
         app.state.mongodb_client = mongodb_client
         app.state.mongodb_database = mongodb_database
         app.state.redis_pool = redis_pool
         app.state.redis_client = redis_client
         app.state.ready = True
         logger.info("%s startup complete; application is ready", settings.app_title)
-    except Exception:
+    except BaseException:
+        if queue is not None:
+            await queue.aclose(close_connection_pool=True)
+        if sse_redis is not None:
+            await sse_redis.aclose(close_connection_pool=True)
         await _cleanup_clients(redis_client, redis_pool, mongodb_client)
         app.state.ready = False
         app.state.mongodb_client = None
@@ -136,6 +164,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         app.state.ready = False
+        await queue.aclose(close_connection_pool=True)
+        await sse_redis.aclose(close_connection_pool=True)
         await _cleanup_clients(
             app.state.redis_client,
             app.state.redis_pool,

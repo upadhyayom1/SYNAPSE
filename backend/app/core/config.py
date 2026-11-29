@@ -63,6 +63,26 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
+    auth_cookie_secure: bool = False
+    auth_absolute_s: int = Field(default=604800, ge=60)
+    auth_idle_s: int = Field(default=86400, ge=30)
+    api_origins: list[str] = Field(default_factory=lambda: ["http://localhost:8000"])
+    request_max_bytes: int = Field(default=1_048_576, ge=4096)
+    platform_namespace: str = Field(default="robodebate:v1", pattern=r"^[a-zA-Z0-9:_-]+$")
+    max_active_debates_per_owner: int = Field(default=2, ge=1)
+    max_active_benchmarks_per_owner: int = Field(default=1, ge=1)
+    max_active_jobs: int = Field(default=100, ge=1, le=1000)
+    worker_max_jobs: int = Field(default=2, ge=1, le=16)
+    benchmark_max_jobs: int = Field(default=1, ge=1, le=8)
+    job_timeout_s: int = Field(default=900, ge=60, le=3600)
+    lease_ttl_s: int = Field(default=30, ge=10)
+    hot_state_retention_s: int = Field(default=86400, ge=60)
+    sse_max_connections: int = Field(default=8, ge=1, le=50)
+    sse_max_connections_per_owner: int = Field(default=3, ge=1, le=10)
+    sse_block_ms: int = Field(default=2000, ge=100, le=4000)
+    sse_heartbeat_s: int = Field(default=15, ge=1)
+    sse_auth_recheck_s: int = Field(default=15, ge=1)
+
     # LLM Provider settings (backend-only secrets; optional so fake-model tests run without keys)
     groq_api_key: SecretStr | None = Field(default=None)
     gemini_api_key: SecretStr | None = Field(default=None)
@@ -105,7 +125,7 @@ class Settings(BaseSettings):
             raise ValueError("REDIS_URL must use the redis:// or rediss:// scheme.")
         return SecretStr(raw)
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "api_origins", mode="before")
     @classmethod
     def _parse_cors_origins(cls, value: Any) -> Any:
         if isinstance(value, str):
@@ -117,7 +137,7 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in raw.split(",") if origin.strip()]
         return value
 
-    @field_validator("cors_origins")
+    @field_validator("cors_origins", "api_origins")
     @classmethod
     def _disallow_wildcard_origin(cls, value: list[str]) -> list[str]:
         if "*" in value:

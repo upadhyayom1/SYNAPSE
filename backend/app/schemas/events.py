@@ -39,6 +39,25 @@ class DebateEventType(StrEnum):
     INTERVENTION_RESOLVED = "intervention.resolved"
 
 
+PLATFORM_EVENT_TYPES = frozenset(
+    {
+        "session.created",
+        "execution.command_accepted",
+        "execution.claimed",
+        "execution.paused",
+        "execution.recovered_incomplete",
+        "archive.finalizing",
+        "archive.pending",
+        "debate.completed",
+        "debate.cancelled",
+        "debate.failed",
+        "benchmark.completed",
+        "benchmark.cancelled",
+        "benchmark.failed",
+    }
+)
+
+
 class DebateEvent(CamelModel):
     """Canonical transport-independent execution event envelope."""
 

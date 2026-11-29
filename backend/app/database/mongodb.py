@@ -21,6 +21,7 @@ def create_mongodb_client(settings: Settings) -> AsyncMongoClient[dict[str, Any]
         connectTimeoutMS=settings.mongodb_connect_timeout_ms,
         serverSelectionTimeoutMS=settings.mongodb_server_selection_timeout_ms,
         appname=settings.app_name,
+        tz_aware=True,
     )
 
 
