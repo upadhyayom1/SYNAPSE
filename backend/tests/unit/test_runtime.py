@@ -257,3 +257,52 @@ async def test_runtime_enforces_budgets_deadline_and_cancellation() -> None:
         )
     )
     assert res_deadline.status == ExecutionStatus.BUDGET_EXHAUSTED
+
+
+async def test_runtime_stops_tool_loop_immediately_after_submit_proposal() -> None:
+    """Calling submit_proposal exits Step A without spending an extra LLM round-trip."""
+    fake = FakeChatModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"name": "generate_path", "args": {"algorithm": "astar"}, "id": "tc_1"}
+                ],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "submit_proposal",
+                        "args": {
+                            "candidate_id": "cand_agent_eff_1",
+                            "strategy_summary": "Shortest verified A* route.",
+                            "justification": "Verified 2.0 m path.",
+                            "evidence_ids": ["ev_agent_eff_1"],
+                            "uncertainty_notes": "",
+                        },
+                        "id": "tc_2",
+                    }
+                ],
+            ),
+            AIMessage(content="Should NEVER be requested after submit_proposal"),
+        ]
+    )
+    runtime = BoundedAgentRuntime(
+        navigation=FakeNavigationPort(),
+        settings=_settings(),
+        provider_overrides={
+            "agent_eff": LLMProviderClient(
+                primary_model=fake,
+                primary_provider="fake",
+                primary_model_id="fake-v1",
+                max_retries=0,
+            )
+        },
+    )
+    res = await runtime.execute(_proposal_request())
+    assert res.status == ExecutionStatus.SUCCESS
+    assert res.proposal is not None
+    assert res.proposal.candidate_id == "cand_agent_eff_1"
+    assert res.usage.model_calls == 2
+    assert len(fake.recorded_calls) == 2

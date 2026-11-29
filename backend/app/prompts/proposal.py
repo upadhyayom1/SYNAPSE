@@ -16,13 +16,14 @@ PROPOSAL_PERMITTED_TOOLS: tuple[str, ...] = (
 
 _PHASE_INSTRUCTIONS = (
     "You are in the independent PROPOSAL phase before the proposal barrier.\n"
-    "- Inspect the environment (`get_environment`) and constraints (`get_constraints`).\n"
-    "- Choose an allowed planner aligned with your objective and call `generate_path`.\n"
-    "- Only after receiving a valid verified candidateId and evidenceId, call `submit_proposal` "
-    "or finalize your structured proposal citing the exact verified metrics.\n"
+    "- The grid summary and Mandatory Mission Constraints are already provided above. Start "
+    "IMMEDIATELY on your first turn by calling `generate_path` ONCE with your default planner "
+    "(do NOT call `get_environment` or `get_constraints` unless required details are missing).\n"
+    "- As soon as `generate_path` returns a valid verified candidateId and evidenceId, call "
+    "`submit_proposal` ONCE with those exact IDs and metrics.\n"
     "- Do NOT attempt to read competing proposals (blocked before barrier).\n"
-    "- If path generation reports infeasible or search_limit, do NOT fabricate a route; report "
-    "no candidate and explain the verified failure reason."
+    "- If `generate_path` reports infeasible or search_limit, do NOT fabricate a route; reply in "
+    "plain text explaining the verified failure reason."
 )
 
 

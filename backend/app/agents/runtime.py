@@ -217,9 +217,20 @@ class BoundedAgentRuntime(AgentRuntime):
                 except (StructuredOutputParseError, ValidationError):
                     pass
 
+        import json
+
+        field_keys = list(schema.model_fields.keys())
+        enum_hint = ""
+        if schema is _DebateFinalization:
+            enum_hint = (
+                " Valid argumentType values: ['argument','challenge','rebuttal','concession',"
+                "'refinement_note']. Valid requestedAction values: ['none','request_rebuttal',"
+                "'request_refinement','request_round','concede']."
+            )
         finalize_prompt = HumanMessage(
             content=(
-                f"Return ONLY a valid JSON object matching schema {schema.__name__}. "
+                f"Return ONLY a single valid JSON object matching schema {schema.__name__} "
+                f"with camelCase/snake_case keys {json.dumps(field_keys)}.{enum_hint} "
                 "Do not call tools or add hidden reasoning."
             )
         )
@@ -473,6 +484,11 @@ class BoundedAgentRuntime(AgentRuntime):
                     tool_records.append(rec)
                     messages.append(ToolMessage(content=tool_out, tool_call_id=tc_id))
 
+                if request.phase == DebatePhase.PROPOSAL and ctx.submitted_proposal is not None:
+                    # Tool-submitted proposals are complete; exit Step A immediately instead
+                    # of spending another model turn only for Step B to skip finalization.
+                    break
+
             # Step B: Structured finalization (phase-specific handling)
             if request.phase == DebatePhase.PROPOSAL:
                 return await self._finalize_proposal(
@@ -515,8 +531,28 @@ class BoundedAgentRuntime(AgentRuntime):
         started_perf: float,
         tool_records: list[ToolCallRecord],
     ) -> AgentPhaseResult:
-        # If submit_proposal already produced a valid verified proposal and inline response has
-        # no structured claims needing extraction, try inline parse first, otherwise finalize.
+        # If submit_proposal tool already created a verified AgentProposal, return it directly
+        # instead of spending an extra remote LLM call unless inline JSON provided extra claims.
+        if ctx.submitted_proposal is not None:
+            raw_inline = (
+                str(last_ai_msg.content or "").strip()
+                if last_ai_msg and not last_ai_msg.tool_calls
+                else ""
+            )
+            if not (raw_inline.startswith("{") or raw_inline.startswith("```")):
+                prop = ctx.submitted_proposal
+                return self._build_result(
+                    request=request,
+                    ctx=ctx,
+                    status=ExecutionStatus.SUCCESS,
+                    started_at=started_at,
+                    started_perf=started_perf,
+                    tool_calls=tool_records,
+                    usage=usage,
+                    proposal=prop,
+                    public_explanation=prop.strategy_summary,
+                )
+
         draft, err, fail_status = await self._finalize_structured(
             client=client,
             messages=messages,

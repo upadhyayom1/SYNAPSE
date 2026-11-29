@@ -11,9 +11,36 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from app.agents.objectives import ObjectiveSpec, get_objective_spec
 from app.schemas.agent import AgentConfig
 from app.schemas.debate import AgentPhaseRequest
-from app.schemas.navigation import MissionConstraints
+from app.schemas.navigation import MissionConstraints, PathResultAdapter
 
 _TAG_ESCAPE_RE = re.compile(r"</?\s*untrusted_data[^>]*>", re.IGNORECASE)
+
+DEBATE_JSON_FINALIZATION_HINT = (
+    "Once done with tools (or if no tool call is needed), respond IMMEDIATELY with ONLY a compact "
+    "valid JSON object (keep summary under 60 words and at most 2 claims) with keys: "
+    '{"argumentType":"argument|challenge|rebuttal|concession|refinement_note",'
+    '"targetAgentId":null,"targetCandidateId":null,"responseToMessageId":null,'
+    '"summary":"...","claims":[],"evidenceIds":[],"requestedAction":"none|request_rebuttal|'
+    'request_refinement|request_round|concede","uncertaintyNotes":"","noImprovement":false,'
+    '"refinedCandidateId":null}. Do NOT write prose outside JSON.'
+)
+
+
+def compact_candidate_summary(candidate: PathResultAdapter) -> dict[str, Any]:
+    """Summarize candidate verification and metrics without huge coordinate arrays."""
+    ver = candidate.verification
+    return {
+        "candidateId": candidate.candidate_id,
+        "agentId": candidate.agent_id,
+        "revision": candidate.revision,
+        "parentCandidateId": candidate.parent_candidate_id,
+        "algorithm": candidate.algorithm.value,
+        "objective": candidate.objective.value,
+        "status": candidate.status.value,
+        "pathLengthCells": len(candidate.path) if candidate.path else 0,
+        "pathHash": candidate.path_hash,
+        "verification": ver.model_dump(by_alias=True) if ver is not None else None,
+    }
 
 
 def sanitize_untrusted_text(text: str, *, max_len: int = 1200) -> str:
@@ -94,7 +121,8 @@ def build_common_system_prompt(
         + (f"Role Context (untrusted display text): {role_desc}\n" if role_desc else "")
         + f"\nPermitted Tools for THIS Phase: {tools_text}\n"
         "Strict Rules:\n"
-        "1. Never call tools outside the permitted list for this phase.\n"
+        "1. Never call tools outside the permitted list for this phase (do NOT invent a 'json'\n"
+        "   tool; once tool calls complete, reply in concise plain text).\n"
         "2. Never invent paths, grid coordinates, candidate IDs, evidence IDs, or metrics.\n"
         "3. Every factual or numerical claim MUST cite a real evidenceId and observed "
         "metric/unit.\n"

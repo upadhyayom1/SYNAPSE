@@ -148,7 +148,7 @@ async def refinement_dispatch_node(
             (
                 op_id,
                 agent.agent_id,
-                min(2, config.budgets.max_agent_model_calls),
+                max(1, min(4, config.budgets.max_agent_model_calls)),
                 max(1, min(4, config.budgets.max_agent_tool_calls)),
                 1,
             )

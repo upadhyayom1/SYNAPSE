@@ -106,71 +106,80 @@ class LangChainJudgeModel:
         ]
         started = time.perf_counter()
         raw_text: str | None = None
-        try:
-            structured_runnable = self._chat_model.with_structured_output(
-                JudgeRawDecision,
-                include_raw=True,
-            )
-            response = await asyncio.wait_for(
-                structured_runnable.ainvoke(messages),
-                timeout=timeout_s,
-            )
-            elapsed_ms = (time.perf_counter() - started) * 1000.0
-            if isinstance(response, dict) and "parsed" in response:
-                raw_msg = response.get("raw")
-                parsed = response.get("parsed")
-                parsing_error = response.get("parsing_error")
-                usage = _extract_usage(raw_msg, model_profile=model_profile, elapsed_ms=elapsed_ms)
-                if raw_msg is not None and hasattr(raw_msg, "content"):
-                    raw_text = str(raw_msg.content)
-                if isinstance(parsed, JudgeRawDecision):
-                    return JudgeModelCallResult(decision=parsed, usage=usage, raw_text=raw_text)
-                if isinstance(parsed, dict):
-                    return JudgeModelCallResult(
-                        decision=JudgeRawDecision.model_validate(parsed),
-                        usage=usage,
-                        raw_text=raw_text,
+        is_ollama = self._chat_model.__class__.__name__ == "ChatOllama"
+        if not is_ollama:
+            try:
+                structured_kwargs: dict[str, Any] = {"include_raw": True}
+                if self._chat_model.__class__.__name__ == "ChatGroq":
+                    # Groq tool/function structured outputs intermittently reject after prompt JSON;
+                    # json_mode enforces valid JSON without calling an imaginary 'json' tool.
+                    structured_kwargs["method"] = "json_mode"
+                structured_runnable = self._chat_model.with_structured_output(
+                    JudgeRawDecision,
+                    **structured_kwargs,
+                )
+                response = await asyncio.wait_for(
+                    structured_runnable.ainvoke(messages),
+                    timeout=timeout_s,
+                )
+                elapsed_ms = (time.perf_counter() - started) * 1000.0
+                if isinstance(response, dict) and "parsed" in response:
+                    raw_msg = response.get("raw")
+                    parsed = response.get("parsed")
+                    parsing_error = response.get("parsing_error")
+                    usage = _extract_usage(
+                        raw_msg, model_profile=model_profile, elapsed_ms=elapsed_ms
                     )
+                    if raw_msg is not None and hasattr(raw_msg, "content"):
+                        raw_text = str(raw_msg.content)
+                    if isinstance(parsed, JudgeRawDecision):
+                        return JudgeModelCallResult(decision=parsed, usage=usage, raw_text=raw_text)
+                    if isinstance(parsed, dict):
+                        return JudgeModelCallResult(
+                            decision=JudgeRawDecision.model_validate(parsed),
+                            usage=usage,
+                            raw_text=raw_text,
+                        )
+                    return JudgeModelCallResult(
+                        decision=None,
+                        usage=usage,
+                        failed_model_calls=1,
+                        raw_text=raw_text,
+                        error=f"Structured output parsing error: {parsing_error}",
+                    )
+                if isinstance(response, JudgeRawDecision):
+                    return JudgeModelCallResult(
+                        decision=response,
+                        usage=UsageMetrics(
+                            model_calls=1,
+                            latency_ms=elapsed_ms,
+                            actual_provider=model_profile.provider,
+                            actual_model_id=model_profile.model_id,
+                        ),
+                    )
+            except NotImplementedError:
+                pass
+            except TimeoutError:
+                elapsed_ms = (time.perf_counter() - started) * 1000.0
                 return JudgeModelCallResult(
                     decision=None,
-                    usage=usage,
-                    failed_model_calls=1,
-                    raw_text=raw_text,
-                    error=f"Structured output parsing error: {parsing_error}",
-                )
-            if isinstance(response, JudgeRawDecision):
-                return JudgeModelCallResult(
-                    decision=response,
                     usage=UsageMetrics(
                         model_calls=1,
                         latency_ms=elapsed_ms,
                         actual_provider=model_profile.provider,
                         actual_model_id=model_profile.model_id,
                     ),
+                    failed_model_calls=1,
+                    error=f"Judge model timed out after {timeout_s:.1f}s.",
                 )
-        except NotImplementedError:
-            pass
-        except TimeoutError:
-            elapsed_ms = (time.perf_counter() - started) * 1000.0
-            return JudgeModelCallResult(
-                decision=None,
-                usage=UsageMetrics(
-                    model_calls=1,
-                    latency_ms=elapsed_ms,
-                    actual_provider=model_profile.provider,
-                    actual_model_id=model_profile.model_id,
-                ),
-                failed_model_calls=1,
-                error=f"Judge model timed out after {timeout_s:.1f}s.",
-            )
-        except Exception as exc:
-            # Attempt plain JSON invocation fallback if with_structured_output is unsupported
-            logger.debug(
-                "with_structured_output failed (%s); attempting JSON parse fallback.",
-                type(exc).__name__,
-            )
+            except Exception as exc:
+                # Attempt plain JSON invocation fallback if with_structured_output is unsupported
+                logger.debug(
+                    "with_structured_output failed (%s); attempting JSON parse fallback.",
+                    type(exc).__name__,
+                )
 
-        # Fallback: direct ainvoke + strict Pydantic JSON extraction
+        # Direct JSON invocation (primary path for local Ollama MLX runner and fallback otherwise)
         try:
             raw_msg = await asyncio.wait_for(
                 self._chat_model.ainvoke(messages),
@@ -185,6 +194,11 @@ class LangChainJudgeModel:
                 cleaned = "\n".join(
                     line for line in lines if not line.strip().startswith("```")
                 ).strip()
+            if not cleaned.startswith("{"):
+                start_idx = cleaned.find("{")
+                end_idx = cleaned.rfind("}")
+                if start_idx != -1 and end_idx > start_idx:
+                    cleaned = cleaned[start_idx : end_idx + 1]
             parsed_json = json.loads(cleaned)
             decision = JudgeRawDecision.model_validate(parsed_json)
             return JudgeModelCallResult(decision=decision, usage=usage, raw_text=raw_text)

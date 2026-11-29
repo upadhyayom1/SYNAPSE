@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from langchain_core.messages import BaseMessage
 
-from app.prompts.common import build_standard_messages, wrap_untrusted_block
+from app.prompts.common import (
+    DEBATE_JSON_FINALIZATION_HINT,
+    build_standard_messages,
+    wrap_untrusted_block,
+)
 from app.schemas.debate import AgentPhaseRequest
 
 REBUTTAL_PERMITTED_TOOLS: tuple[str, ...] = (
@@ -17,12 +21,12 @@ REBUTTAL_PERMITTED_TOOLS: tuple[str, ...] = (
 
 _PHASE_INSTRUCTIONS = (
     "You are in the REBUTTAL phase.\n"
-    "- Respond directly to the specific incoming challenge(s) targeting your proposal.\n"
+    "- Respond directly to the specific incoming challenge(s) listed below.\n"
     "- Set `responseToMessageId` to the messageId of the challenge you are addressing.\n"
-    "- Defend with verified evidence, clarify misunderstood trade-offs, concede where valid, "
-    "or request refinement / an additional round (`request_round`) if genuine disagreement "
-    "remains.\n"
-    "- Avoid generic replies; every numerical claim must reference a verified evidenceId."
+    "- Defend with verified evidence, clarify trade-offs, concede where valid, or call "
+    "`request_round` only if genuine unresolved disagreement remains.\n"
+    "- Every numerical claim must reference a verified evidenceId.\n"
+    + DEBATE_JSON_FINALIZATION_HINT
 )
 
 

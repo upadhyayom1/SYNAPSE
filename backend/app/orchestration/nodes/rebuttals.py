@@ -88,7 +88,7 @@ async def rebuttal_dispatch_node(
         ledger,
         config.budgets,
         agent_count=len(target_agents),
-        desired_max=3,
+        desired_max=4,
         reserve_judge_calls=True,
     )
     requests_spec = [

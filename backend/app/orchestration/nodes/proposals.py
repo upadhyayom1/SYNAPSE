@@ -73,7 +73,7 @@ async def proposal_dispatch_node(
                 agent.agent_id,
             ),
             agent.agent_id,
-            max(1, min(3, config.budgets.max_agent_model_calls)),
+            max(1, min(5, config.budgets.max_agent_model_calls)),
             max(1, min(5, config.budgets.max_agent_tool_calls)),
             0,
         )
