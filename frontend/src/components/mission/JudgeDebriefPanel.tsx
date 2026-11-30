@@ -92,6 +92,12 @@ export function JudgeDebriefPanel({
   const [serverActionBusy, setServerActionBusy] = useState(false);
 
   const { verdict, comparison, selectedProposal, baselineProposal, priorities } = simulation;
+  const liveDebate = simulation.mode === 'live_debate';
+  const verdictStatus = verdict.serverOutcome
+    ? verdict.serverOutcome.replace(/_/g, ' ').toUpperCase()
+    : simulation.serverStatus === 'FAILED' || simulation.serverStatus === 'CANCELLED'
+      ? simulation.serverStatus
+      : 'VERDICT UNAVAILABLE';
   const safetyWeight = 100 - priorities.efficiencyWeight;
   const roundsExecuted = estimateDebateRounds(simulation);
 
@@ -107,12 +113,12 @@ export function JudgeDebriefPanel({
   }, [verdict.feasible, sortedScores]);
 
   const confidenceLabel = useMemo(() => {
-    if (!verdict.feasible) return 'HALTED · INFEASIBLE';
+    if (!verdict.feasible) return liveDebate ? null : 'HALTED · INFEASIBLE';
     if (decisionMargin === null) return 'VERIFIED';
     if (decisionMargin >= 10) return `HIGH CONFIDENCE (+${decisionMargin} PTS)`;
     if (decisionMargin >= 3) return `MODERATE MARGIN (+${decisionMargin} PTS)`;
     return `CONVERGED / CLOSE (+${decisionMargin} PTS)`;
-  }, [verdict.feasible, decisionMargin]);
+  }, [verdict.feasible, decisionMargin, liveDebate]);
 
   // Compute deterministic decision latencies matching archive telemetry
   const multiAgentLatencyMs = useMemo(() => {
@@ -152,7 +158,9 @@ export function JudgeDebriefPanel({
   }, [verdict.feasible, selectedProposal, simulation]);
 
   const verdictBannerTitle = !verdict.feasible
-    ? 'NO FEASIBLE PROPOSAL FOUND'
+    ? liveDebate
+      ? verdict.selectedProposalId ? 'SELECTED ROUTE UNAVAILABLE' : verdictStatus
+      : 'NO FEASIBLE PROPOSAL FOUND'
     : `${verdict.selectedLabel.replace(/ \(.*\)/, '').toUpperCase()} SELECTED`;
 
   const verdictAccent = !verdict.feasible
@@ -353,7 +361,9 @@ export function JudgeDebriefPanel({
             </div>
           </div>
           <span className="text-[9px] font-mono uppercase tracking-[0.06em] text-[#C8B99F] shrink-0">
-            {verdict.feasible ? 'EVALUATION COMPLETE' : 'DETERMINISTIC HALT'}
+            {liveDebate
+              ? verdict.feasible ? verdictStatus : 'RUN OUTCOME'
+              : verdict.feasible ? 'EVALUATION COMPLETE' : 'DETERMINISTIC HALT'}
           </span>
         </div>
 
@@ -369,9 +379,11 @@ export function JudgeDebriefPanel({
             >
               {verdictBannerTitle}
             </span>
-            <span className="text-[9px] font-mono text-[#F2E4C6] bg-[#080706] border border-[#554633] px-1.5 py-0.5 tabular-nums shrink-0">
-              {confidenceLabel}
-            </span>
+            {confidenceLabel && (
+              <span className="text-[9px] font-mono text-[#F2E4C6] bg-[#080706] border border-[#554633] px-1.5 py-0.5 tabular-nums shrink-0">
+                {confidenceLabel}
+              </span>
+            )}
           </div>
           <p className="text-[12px] text-[#F5EBD8] font-medium leading-snug">
             {verdict.rationaleHeadline}
@@ -674,7 +686,7 @@ export function JudgeDebriefPanel({
               <div>
                 <span className="text-[#9C8C76] block text-[9px]">STATUS</span>
                 <span className={verdict.feasible ? 'text-[#7AD7A6]' : 'text-[#FF8B83]'}>
-                  {verdict.feasible ? 'COMPLETED · VERIFIED' : 'ABORTED · INFEASIBLE'}
+                  {liveDebate ? verdictStatus : verdict.feasible ? 'COMPLETED · VERIFIED' : 'ABORTED · INFEASIBLE'}
                 </span>
               </div>
               <div>

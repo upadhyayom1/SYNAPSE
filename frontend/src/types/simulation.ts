@@ -152,6 +152,7 @@ export interface JudgeVerdict {
   selectedLabel: string;
   rationaleHeadline: string;
   rationaleBody: string;
+  serverOutcome?: string;
   deterministicCheckPassed: boolean;
   scores: ScoreBreakdown[];
 }

@@ -308,7 +308,7 @@ export async function hydrateDebateRecord(
   const detail = await backendApi.getDebate(summary.sessionId);
   let results: DebateResults | null = null;
   if (summary.archiveStatus === 'COMMITTED') {
-    results = await backendApi.getDebateResults(summary.sessionId).catch(() => null);
+    results = await backendApi.getDebateResults(summary.sessionId);
   }
   const eventsPage = await backendApi.getDebateEvents(summary.sessionId, 100).catch(() => null);
   const events: WireEvent[] = (eventsPage?.items ?? []).map((item) => item.event);

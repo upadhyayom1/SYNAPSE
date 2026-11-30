@@ -25,7 +25,7 @@ import {
   persistSavedMissionReports,
 } from './data/mockArchive';
 import { ApiError, setCsrf, setUnauthorizedHandler } from './api/client';
-import { LiveConnection, terminal, type Projection } from './api/live';
+import { canOpenMissionResult, LiveConnection, terminal, type Projection } from './api/live';
 import { backendApi, hydrateDebateRecord, runServerNavigationPreview } from './api/backend';
 import {
   buildAgentConfigs,
@@ -636,7 +636,7 @@ export default function App() {
             setIsAnalysisAnimating(false);
             setIsDebatePlaying(false);
             setAnalysisProgress(1);
-            setHighestStage('replay');
+            setHighestStage(canOpenMissionResult(projected, 'replay') ? 'replay' : 'verdict');
             setStage('verdict');
             setLiveRunError(projected.serverError ?? null);
             void (async () => {
@@ -652,8 +652,10 @@ export default function App() {
               const hydrated = await hydrateDebateRecord(summary, serverRecords.length + 1).catch(
                 () => null
               );
+              if (debateLiveRef.current !== conn) return;
               if (hydrated) {
                 setSimulation(hydrated.simulation);
+                setHighestStage(canOpenMissionResult(hydrated.simulation, 'replay') ? 'replay' : 'verdict');
                 setVisibleDebateCount(hydrated.simulation.debateLog.length);
                 if (hydrated.simulation.selectedProposal?.path) {
                   setPlaybackProgress(hydrated.simulation.selectedProposal.path.length - 1);
@@ -665,7 +667,7 @@ export default function App() {
         },
         (statusText, err) => {
           setLiveRunStatus((prev) => prev ?? statusText);
-          if (err && statusText === 'Unavailable') {
+          if (err && (statusText === 'Unavailable' || statusText === 'Retry required')) {
             setLiveRunError(err instanceof Error ? err.message : 'Live stream unavailable');
             setIsRunning(false);
           }
@@ -767,7 +769,7 @@ export default function App() {
   ]);
 
   const handleReplayAnalysis = useCallback(() => {
-    if (!simulation) return;
+    if (!simulation || simulation.mode === 'live_debate') return;
     setStage('analysis');
     setAnalysisProgress(0);
     setIsRunning(true);
@@ -805,14 +807,14 @@ export default function App() {
   }, [simulation, settings.instantTransitions, settings.reducedMotion]);
 
   const handleProceedToVerdict = useCallback(() => {
-    if (!simulation) return;
+    if (!simulation || !canOpenMissionResult(simulation, 'verdict')) return;
     setIsAnalysisAnimating(false);
     setIsDebatePlaying(false);
     setIsRunning(false);
     setAnalysisProgress(1);
     setVisibleDebateCount(simulation.debateLog.length);
     setStage('verdict');
-    setHighestStage('replay');
+    setHighestStage(canOpenMissionResult(simulation, 'replay') ? 'replay' : 'verdict');
     setRouteFocus('all');
     setHighlightedCoord(null);
     setLayers((prev) => ({
@@ -824,7 +826,7 @@ export default function App() {
   }, [simulation]);
 
   const handleLaunchSmoothReplay = useCallback(() => {
-    if (!simulation) return;
+    if (!simulation || !canOpenMissionResult(simulation, 'replay')) return;
     setIsRunning(false);
     setIsDebatePlaying(false);
     setStage('replay');
@@ -850,12 +852,17 @@ export default function App() {
 
   const handleReplaySimulation = useCallback(() => {
     if (!simulation) return;
+    if (simulation.mode === 'live_debate') {
+      handleLaunchSmoothReplay();
+      return;
+    }
     startAnalysisStage(simulation, false);
-  }, [simulation, startAnalysisStage]);
+  }, [simulation, handleLaunchSmoothReplay, startAnalysisStage]);
 
   const handleSelectStage = useCallback(
     (nextStage: MissionStage) => {
       if (STAGE_ORDER[nextStage] > STAGE_ORDER[highestStage]) return;
+      if ((nextStage === 'verdict' || nextStage === 'replay') && !canOpenMissionResult(simulation, nextStage)) return;
       setIsAnalysisAnimating(false);
       setIsDebatePlaying(false);
       setIsPlayingPlayback(false);
@@ -1003,10 +1010,10 @@ export default function App() {
       if (!simulation) return;
       const total = simulation.debateLog.length;
       setIsDebatePlaying(false);
-      setIsRunning(false);
+      if (simulation.mode !== 'live_debate') setIsRunning(false);
       setVisibleDebateCount((c) => {
         const next = Math.max(1, Math.min(total, c + delta));
-        if (next >= total) {
+        if (next >= total && simulation.mode !== 'live_debate') {
           setHighestStage((prev) => (STAGE_ORDER[prev] < STAGE_ORDER.verdict ? 'verdict' : prev));
         }
         return next;
@@ -1138,8 +1145,9 @@ export default function App() {
       setSimulation(record.simulation);
       setAnalysisProgress(1);
       setVisibleDebateCount(record.simulation.debateLog.length);
-      setHighestStage('replay');
-      setStage('verdict');
+      const canViewVerdict = canOpenMissionResult(record.simulation, 'verdict');
+      setHighestStage(canOpenMissionResult(record.simulation, 'replay') ? 'replay' : canViewVerdict ? 'verdict' : 'debate');
+      setStage(canViewVerdict ? 'verdict' : 'debate');
       setHighlightedCoord(null);
       setRouteFocus('all');
       setLayers((prev) => ({

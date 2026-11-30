@@ -1106,7 +1106,7 @@ export function projectLiveDebateToSimulation(params: {
       candidateId: c.candidateId,
       agent: role,
       label: cfg?.name ?? c.agentId ?? 'Planner',
-      algorithm: cfg?.defaultPlanner ?? 'astar',
+      algorithm: c.algorithm ?? cfg?.defaultPlanner ?? 'astar',
       isRevision: (c.revision ?? 1) > 1 || Boolean(c.parentCandidateId),
       path: c.path,
       grid,
@@ -1114,7 +1114,7 @@ export function projectLiveDebateToSimulation(params: {
       minClearanceTarget: priorities.minClearanceTarget,
       nodesExpanded: m?.nodesExpanded ?? 0,
       computeMs: m?.computeMs ?? 0,
-      serverValid: typeof c.valid === 'boolean' ? c.valid : null,
+      serverValid: c.valid === true,
       violations: c.violations,
       distanceM: m?.distanceM,
       minClearanceM: m?.minClearanceM,
@@ -1138,13 +1138,13 @@ export function projectLiveDebateToSimulation(params: {
   const wireVerdict = projection.verdict;
   const scores: ScoreBreakdown[] = (wireVerdict?.rankedCandidates ?? []).map((rc) => {
     const prop = mappedProposals.find((p) => p.id === rc.candidateId);
-    const role = roleForAgentId(rc.agentId);
+    const role = roleForAgentId(rc.agentId, agentMap[rc.agentId]?.objective);
     return {
       proposalId: rc.candidateId,
       agent: role,
       label: prop?.label ?? rc.agentId,
-      efficiencyScore: Number(((rc.metrics?.distanceM?.utility ?? 0.5) * 100).toFixed(1)),
-      safetyScore: Number(((rc.metrics?.minClearanceM?.utility ?? 0.5) * 100).toFixed(1)),
+      efficiencyScore: Number(((rc.metrics?.distance_m?.utility ?? 0.5) * 100).toFixed(1)),
+      safetyScore: Number(((rc.metrics?.min_clearance_m?.utility ?? 0.5) * 100).toFixed(1)),
       clearancePenalty: 0,
       compositeScore: Number(rc.totalScore.toFixed(1)),
       feasible: true,
@@ -1152,7 +1152,7 @@ export function projectLiveDebateToSimulation(params: {
   });
 
   const selectedProposal = wireVerdict?.selectedCandidateId
-    ? mappedProposals.find((p) => p.id === wireVerdict.selectedCandidateId) ?? null
+    ? mappedProposals.find((p) => p.id === wireVerdict.selectedCandidateId && p.verification.valid) ?? null
     : null;
 
   const diagnosticFailure = projection.events.find(
@@ -1178,7 +1178,8 @@ export function projectLiveDebateToSimulation(params: {
         selectedLabel: selectedProposal?.label ?? wireVerdict.outcome,
         rationaleHeadline: wireVerdict.outcome.replace(/_/g, ' ').toUpperCase(),
         rationaleBody: wireVerdict.rationale,
-        deterministicCheckPassed: true,
+        serverOutcome: wireVerdict.outcome,
+        deterministicCheckPassed: Boolean(selectedProposal),
         scores,
       }
     : {
@@ -1191,8 +1192,8 @@ export function projectLiveDebateToSimulation(params: {
             ? serverError || 'Debate execution failed'
             : `Live Status: ${projection.snapshot.status}`,
         rationaleBody:
-          serverError ?? 'Streaming proposals, verification evidence, and arguments from worker.',
-        deterministicCheckPassed: true,
+          serverError ?? 'Waiting for the worker verdict.',
+        deterministicCheckPassed: false,
         scores,
       };
 
@@ -1263,7 +1264,7 @@ export function hydrateArchivedDebateToRecord(params: {
       minClearanceTarget: priorities.minClearanceTarget,
       nodesExpanded: m?.nodesExpanded ?? 0,
       computeMs: m?.computeMs ?? 0,
-      serverValid: c.verification?.valid ?? c.status === 'found',
+      serverValid: c.verification?.valid ?? false,
       violations: c.verification?.violations,
       distanceM: m?.distanceM,
       minClearanceM: m?.minClearanceM,
@@ -1286,13 +1287,13 @@ export function hydrateArchivedDebateToRecord(params: {
   const wireVerdict = debate?.verdict;
   const scores: ScoreBreakdown[] = (wireVerdict?.rankedCandidates ?? []).map((rc) => {
     const prop = mappedProposals.find((p) => p.id === rc.candidateId);
-    const role = roleForAgentId(rc.agentId);
+    const role = roleForAgentId(rc.agentId, agentMap[rc.agentId]?.objective);
     return {
       proposalId: rc.candidateId,
       agent: role,
       label: prop?.label ?? rc.agentId,
-      efficiencyScore: Number(((rc.metrics?.distanceM?.utility ?? 0.5) * 100).toFixed(1)),
-      safetyScore: Number(((rc.metrics?.minClearanceM?.utility ?? 0.5) * 100).toFixed(1)),
+      efficiencyScore: Number(((rc.metrics?.distance_m?.utility ?? 0.5) * 100).toFixed(1)),
+      safetyScore: Number(((rc.metrics?.min_clearance_m?.utility ?? 0.5) * 100).toFixed(1)),
       clearancePenalty: 0,
       compositeScore: Number(rc.totalScore.toFixed(1)),
       feasible: true,
@@ -1302,7 +1303,7 @@ export function hydrateArchivedDebateToRecord(params: {
   const overrideCid = results?.humanChoice?.candidateId;
   const winningCid = overrideCid ?? wireVerdict?.selectedCandidateId ?? debate?.selectedCandidateId;
   const selectedProposal = winningCid
-    ? mappedProposals.find((p) => p.id === winningCid) ?? null
+    ? mappedProposals.find((p) => p.id === winningCid && p.verification.valid) ?? null
     : null;
 
   const debateLog =
@@ -1343,7 +1344,8 @@ export function hydrateArchivedDebateToRecord(params: {
         rationaleBody: results?.humanChoice
           ? `${wireVerdict.rationale}\n\nHuman override reason: ${results.humanChoice.reason}`
           : wireVerdict.rationale,
-        deterministicCheckPassed: true,
+        serverOutcome: wireVerdict.outcome,
+        deterministicCheckPassed: Boolean(selectedProposal),
         scores,
       }
     : {
@@ -1355,8 +1357,8 @@ export function hydrateArchivedDebateToRecord(params: {
         rationaleBody:
           results?.errorCode === 'PROVIDER_NOT_CONFIGURED'
             ? 'LLM provider credentials are not configured in backend/.env.'
-            : 'Session archived without a feasible winning verdict.',
-        deterministicCheckPassed: true,
+            : 'The archived result has no judge verdict.',
+        deterministicCheckPassed: false,
         scores,
       };
 

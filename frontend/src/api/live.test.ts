@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyEvent, compareCursor, fromSnapshot, parseEvent, terminal } from './live';
+import { applyEvent, canOpenMissionResult, compareCursor, fromSnapshot, parseEvent, terminal } from './live';
 import { MutationKeys } from './client';
 import {
   buildAgentConfigs,
@@ -219,9 +219,7 @@ test('projectLiveDebateToSimulation projects live candidates and verdict events'
     '100-1',
     'debates'
   );
-  p = applyEvent(
-    p,
-    {
+  const verdictEvent = parseEvent(JSON.stringify({
       ...event,
       eventId: 'ev-judge',
       agentId: null,
@@ -230,6 +228,13 @@ test('projectLiveDebateToSimulation projects live candidates and verdict events'
         outcome: 'selected',
         selectedCandidateId: 'cand-eff',
         rationale: 'Shortest collision-free route.',
+        criteriaVersion: '1.0.0',
+        weights: { distance_m: 0.5, min_clearance_m: 0.5 },
+        normalizedWeights: { distance_m: 0.5, min_clearance_m: 0.5 },
+        anchors: {},
+        scoreTolerance: 2,
+        tieBreakPolicy: 'clearance_then_distance_then_id',
+        environmentRevision: 1,
         rankedCandidates: [
           {
             agentId: 'agent_efficiency',
@@ -241,28 +246,62 @@ test('projectLiveDebateToSimulation projects live candidates and verdict events'
             verifiedClearanceM: 1,
             policyVersion: '1.0.0',
             tieBreakPolicy: 'clearance_then_distance_then_id',
-            metrics: {},
+            metrics: Object.fromEntries([
+              ['distance_m', 'lower_is_better', 2, 0.92],
+              ['min_clearance_m', 'higher_is_better', 1, 0.928],
+            ].map(([metricKey, direction, rawValue, utility]) => [metricKey, {
+              metricKey, direction, rawValue, utility, unit: 'm', lowerAnchor: 0, upperAnchor: 10,
+              originalWeight: 0.5, normalizedWeight: 0.5, weightedContribution: Number(utility) * 50,
+            }])),
           },
         ],
       },
-    },
-    '100-2',
-    'debates'
-  );
+    }));
+  p = applyEvent(p, verdictEvent, '100-2', 'debates');
 
-  const sim = projectLiveDebateToSimulation({
+  const input = {
     projection: p,
     grid,
     priorities: { efficiencyWeight: 50, minClearanceTarget: 1, maxDebateRounds: 2 },
     participantCount: 2,
     agents,
-  });
+  };
+  const sim = projectLiveDebateToSimulation(input);
 
   assert.equal(sim.mode, 'live_debate');
   assert.equal(sim.efficiencyInitial.id, 'cand-eff');
   assert.equal(sim.verdict.feasible, true);
   assert.equal(sim.verdict.selectedProposalId, 'cand-eff');
   assert.equal(sim.selectedProposal?.metrics?.distance, 2);
+  assert.equal(sim.verdict.scores[0].efficiencyScore, 92);
+  assert.equal(sim.verdict.scores[0].safetyScore, 92.8);
+
+  const snapshotAfterVerdict: Snapshot = {
+    ...p.snapshot,
+    candidateSummaries: Object.values(p.candidates),
+    verdict: verdictEvent.payload,
+  };
+  const restored = projectLiveDebateToSimulation({
+    ...input,
+    projection: fromSnapshot(snapshotAfterVerdict),
+  });
+  assert.deepEqual(restored.verdict, sim.verdict);
+  assert.deepEqual(restored.selectedProposal?.path, sim.selectedProposal?.path);
+
+  const noVerdict = projectLiveDebateToSimulation({ ...input, projection: fromSnapshot(snapshot) });
+  assert.equal(noVerdict.verdict.deterministicCheckPassed, false);
+  for (const status of ['RUNNING', 'PAUSED', 'FINALIZING', 'ARCHIVE_PENDING']) {
+    const pending = { ...sim, serverStatus: status };
+    assert.equal(canOpenMissionResult(pending, 'verdict'), false);
+    assert.equal(canOpenMissionResult(pending, 'replay'), false);
+  }
+  const completed = { ...sim, serverStatus: 'COMPLETED' };
+  assert.equal(canOpenMissionResult(completed, 'verdict'), true);
+  assert.equal(canOpenMissionResult(completed, 'replay'), true);
+  const failed = { ...noVerdict, serverStatus: 'FAILED' };
+  assert.equal(canOpenMissionResult(failed, 'verdict'), true);
+  assert.equal(canOpenMissionResult(failed, 'replay'), false);
+  assert.equal(canOpenMissionResult({ ...sim, mode: 'algorithm_demo' }, 'verdict'), true);
 });
 
 test('pickModelProfile defaults to server primary and supports switching to Ollama or Gemini', () => {
