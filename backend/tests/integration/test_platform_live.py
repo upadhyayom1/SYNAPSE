@@ -58,7 +58,7 @@ class FixtureEngine(ProductionEngine):
         if not self.fixture_enabled:
             return super().check_profiles(agents, judge)
 
-    def runtime(self, nav, sink):
+    def runtime(self, nav, sink, *, concurrency_limit=None):
         overrides = {
             a.agent_id: DynamicPhaseFakeChatModel(
                 agent_config=a,
@@ -73,6 +73,7 @@ class FixtureEngine(ProductionEngine):
             settings=self.settings,
             provider_overrides={a.agent_id: a.provider_client for a in team.agents},
             tool_registry=PublishingToolRegistry(sink),
+            concurrency_limit=concurrency_limit,
         )
 
     async def debate(self, document, sink, control, saver, *, resume):
@@ -371,6 +372,16 @@ async def test_http_accounts_worker_events_archive_and_benchmark(platform, recor
         winning = result["result"]["selectedCandidateId"]
         candidate = (await owner.get(f"{base}/candidates/{winning}")).json()["candidate"]
         assert candidate["verification"]["valid"]
+        verdict_events = [
+            frame["data"]["payload"] for frame in resumed if frame["type"] == "judge.verdict"
+        ]
+        assert verdict_events == [result["result"]["verdict"]]
+        live_state = (await owner.get(f"{base}/state")).json()
+        assert live_state["verdict"] == result["result"]["verdict"]
+        winning_summary = next(
+            c for c in live_state["candidateSummaries"] if c["candidateId"] == winning
+        )
+        assert winning_summary["path"] == candidate["path"] and winning_summary["valid"]
         assert (
             await owner.post(
                 f"{base}/override",
@@ -746,7 +757,7 @@ async def test_real_provider_http_end_to_end(platform):
     ) as owner:
         await register(owner, "real-provider")
         body = debate_payload(model_configs)
-        body["budgets"] = {"maxRounds": 1, "maxDurationS": 95, "perCallTimeoutS": 12}
+        body["budgets"] = {"maxRounds": 1, "maxDurationS": 180, "perCallTimeoutS": 30}
         response = await owner.post(
             f"{PREFIX}/debates", json=body, headers={"Idempotency-Key": "real-provider"}
         )
@@ -755,8 +766,16 @@ async def test_real_provider_http_end_to_end(platform):
         await control(owner, base, "start", 1)
         await platform.drain()
         result = (await owner.get(f"{base}/results")).json()
-        assert result["status"] == "COMPLETED" and result["traceComplete"], result
-        assert result["result"]["rebuttalSatisfied"]
+        debate = result.get("result") or {}
+        diagnostic = {
+            "status": result["status"],
+            "errorCode": result.get("errorCode"),
+            "stopReason": debate.get("stopReason"),
+            "initialProposals": len(debate.get("initialProposals", {})),
+            "failures": [(f["phase"], f["code"]) for f in debate.get("failures", [])],
+        }
+        assert result["status"] == "COMPLETED" and result["traceComplete"], diagnostic
+        assert debate["rebuttalSatisfied"], diagnostic
         assert len(result["result"]["initialProposals"]) >= 2
         assert not result["result"]["verdict"]["fallbackUsed"]
         assert result["result"]["selectedCandidateId"]

@@ -475,9 +475,13 @@ class LiveStore:
                             "candidateId",
                             "status",
                             "revision",
+                            "parentCandidateId",
+                            "algorithm",
+                            "path",
                             "evidenceId",
                             "valid",
                             "metrics",
+                            "violations",
                         )
                         if key in event.payload
                     },
