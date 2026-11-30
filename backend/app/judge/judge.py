@@ -111,9 +111,10 @@ class LangChainJudgeModel:
             try:
                 structured_kwargs: dict[str, Any] = {"include_raw": True}
                 if self._chat_model.__class__.__name__ == "ChatGroq":
-                    # Groq tool/function structured outputs intermittently reject after prompt JSON;
-                    # json_mode enforces valid JSON without calling an imaginary 'json' tool.
-                    structured_kwargs["method"] = "json_mode"
+                    if model_profile.model_id in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
+                        structured_kwargs.update(method="json_schema", strict=True)
+                    else:
+                        structured_kwargs["method"] = "json_mode"
                 structured_runnable = self._chat_model.with_structured_output(
                     JudgeRawDecision,
                     **structured_kwargs,

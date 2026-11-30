@@ -45,8 +45,12 @@ def build_judge_prompts(
         "tool named 'json'). Exact camelCase keys: selectedCandidateId (string), rationale "
         "(string), constraintSatisfactionSummary (string), keyTradeOffs (list of strings), "
         "rejectedAlternatives (list of {candidateId, reason}), citedEvidenceIds (list of "
-        "strings), citedClaims (list of claim objects), debateInfluencedOutcome (boolean), "
-        "debateInfluenceSummary (string), overrideJustification (string or null)."
+        "strings, including the selected candidate's evidenceId), citedClaims (use [] unless "
+        "you are submitting a structured claim), debateInfluencedOutcome (boolean), "
+        "debateInfluenceSummary (required string, even when no debate changed the outcome), "
+        "overrideJustification (required for lower-ranked selections, otherwise null). "
+        "A nonempty citedClaims list requires targetCandidateId, environmentRevision, "
+        "metricName, statement, and evidenceId on each claim."
     )
 
     ranked_payload: list[dict[str, Any]] = []

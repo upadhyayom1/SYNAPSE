@@ -282,29 +282,38 @@ async def test_no_feasible_and_proven_infeasible_end_to_end() -> None:
         proven_infeasible_agents={"agent_shortest", "agent_safety"},
         no_challenges_mode=True,
     )
+    sink_inf = RecordingEventSink()
     res_inf = await run_debate(
         cfg_inf,
         rt_inf,
-        RecordingEventSink(),
+        sink_inf,
         InProcessControlPort(),
         judge_model=FakeJudgeModel(),
     )
     assert res_inf.verdict is not None
     assert res_inf.verdict.outcome == JudgeDecisionOutcome.PROVEN_INFEASIBLE
     assert res_inf.selected_candidate_id is None
+    assert "judge.started" not in sink_inf.event_types
+    assert [event.payload for event in sink_inf.events if event.type == "judge.verdict"] == [
+        res_inf.verdict.model_dump(mode="json", by_alias=True)
+    ]
 
     cfg_all_bad = make_debate_config(session_id="e2e_all_bad", agent_count=2)
     rt_bad = FakeAgentRuntime(
         invalid_collision_agents={"agent_shortest", "agent_safety"},
         no_challenges_mode=True,
     )
+    sink_bad = RecordingEventSink()
     res_bad = await run_debate(
         cfg_all_bad,
         rt_bad,
-        RecordingEventSink(),
+        sink_bad,
         InProcessControlPort(),
         judge_model=FakeJudgeModel(),
     )
     assert res_bad.verdict is not None
     assert res_bad.verdict.outcome == JudgeDecisionOutcome.INVALID_CANDIDATES
     assert res_bad.selected_candidate_id is None
+    assert [event.payload for event in sink_bad.events if event.type == "judge.verdict"] == [
+        res_bad.verdict.model_dump(mode="json", by_alias=True)
+    ]

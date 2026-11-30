@@ -8,7 +8,6 @@ from typing import Any
 from langgraph.runtime import Runtime
 
 from app.evaluation.ranking import evaluate_candidates
-from app.judge.judge import JudgeEvaluator
 from app.judge.policy import build_no_candidate_verdict
 from app.orchestration.budgets import (
     available_model_calls,
@@ -156,7 +155,6 @@ async def evaluation_node(
     runtime: Runtime[GraphRuntimeContext],
 ) -> dict[str, Any]:
     """Run deterministic candidate eligibility filtering, normalization, scoring, and ranking."""
-    del runtime
     config = parse_config(state)
     env_rev = config.environment_summary.environment_revision
     candidates = {
@@ -197,6 +195,15 @@ async def evaluation_node(
             environment_revision=env_rev,
         )
         patch["verdict"] = verdict.model_dump(mode="json")
+        emitter = build_emitter(state, runtime)
+        await emitter.emit(
+            event_type=DebateEventType.JUDGE_VERDICT.value,
+            round_num=state["round"],
+            phase=OrchestrationPhase.EVALUATION,
+            logical_key="judge_verdict",
+            payload=verdict.model_dump(mode="json", by_alias=True),
+        )
+        patch.update(emitter_state_patch(emitter))
         if state.get("stop_reason") is None:
             patch["stop_reason"] = StopReason.NO_ELIGIBLE_CANDIDATES.value
     return patch
@@ -215,6 +222,8 @@ async def judge_node(
     runtime: Runtime[GraphRuntimeContext],
 ) -> dict[str, Any]:
     """Invoke the separate AI judge, validate verdict, repair if needed, or fall back."""
+    from app.judge.judge import JudgeEvaluator
+
     abort, ctrl_patch = await check_boundary_control(
         state,
         runtime,
@@ -406,6 +415,14 @@ async def degraded_insufficient_node(
             logical_key="insufficient_zero_proposals",
             payload={"reason": reason, "stopReason": StopReason.INSUFFICIENT_PROPOSALS.value},
         )
+
+    await emitter.emit(
+        event_type=DebateEventType.JUDGE_VERDICT.value,
+        round_num=state["round"],
+        phase=OrchestrationPhase.EVALUATION,
+        logical_key="judge_verdict",
+        payload=verdict.model_dump(mode="json", by_alias=True),
+    )
 
     patch: dict[str, Any] = {
         "phase": OrchestrationPhase.EVALUATION.value,

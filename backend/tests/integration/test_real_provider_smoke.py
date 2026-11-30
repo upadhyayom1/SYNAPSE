@@ -8,6 +8,7 @@ import pytest
 
 from app.evaluation import evaluate_candidates
 from app.judge import JudgeEvaluator, LangChainJudgeModel
+from app.schemas.agent import ModelProfile
 from app.schemas.common import ObjectiveType, utc_now
 from app.schemas.evidence import EvidenceRecord
 from app.schemas.judge import JudgeDecisionOutcome
@@ -35,6 +36,7 @@ async def test_real_provider_judge_smoke() -> None:
     chat_model = ChatGroq(model=model_id, temperature=0.0, timeout=20.0, max_tokens=1024)
 
     cfg = make_debate_config(session_id="real_smoke_01", agent_count=2)
+    cfg.judge.model_profile = ModelProfile(provider="groq", model_id=model_id)
     c1 = make_path_result(
         candidate_id="c1",
         agent_id="agent_shortest",
@@ -80,8 +82,5 @@ async def test_real_provider_judge_smoke() -> None:
         remaining_judge_budget=2,
         timeout_s=20.0,
     )
-    assert verdict.outcome in (
-        JudgeDecisionOutcome.SELECTED,
-        JudgeDecisionOutcome.SELECTED_WITH_FALLBACK,
-    )
+    assert verdict.outcome == JudgeDecisionOutcome.SELECTED, verdict.fallback_reason
     assert verdict.selected_candidate_id in {"c1", "c2"}
