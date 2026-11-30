@@ -26,6 +26,7 @@ import type {
   SimulationResult,
 } from '../types/simulation';
 import type { Capabilities, MapView } from '../api/mappers';
+import { canOpenMissionResult } from '../api/live';
 import { hasReadyProvider } from '../api/mappers';
 import {
   coordsEqual,
@@ -228,6 +229,14 @@ export function MissionLab({
 
   const highestRank = STAGE_ORDER[highestStage];
   const currentRank = STAGE_ORDER[stage];
+  const canViewVerdict = canOpenMissionResult(simulation, 'verdict');
+  const canReplay = canOpenMissionResult(simulation, 'replay');
+  const outcomeLabel = simulation?.verdict.feasible
+    ? 'VERIFIED'
+    : simulation?.mode === 'live_debate'
+      ? simulation.verdict.serverOutcome?.replace(/_/g, ' ').toUpperCase() ??
+        (simulation.serverStatus === 'COMPLETED' ? 'VERDICT UNAVAILABLE' : simulation.serverStatus)
+      : 'INFEASIBLE';
 
   useEffect(() => {
     if (stage !== 'debate' || !panelScrollRef.current || visibleDebateCount === 0 || !isDebatePlaying) {
@@ -304,10 +313,12 @@ export function MissionLab({
           {WORKFLOW_STAGES.map((item, idx) => {
             const rank = STAGE_ORDER[item.id];
             const isCurrent = stage === item.id;
-            const isUnlocked = rank <= highestRank;
-            const isDone = rank < highestRank || (highestRank === 4 && simulation !== null);
+            const isUnlocked = rank <= highestRank &&
+              (item.id !== 'verdict' || canViewVerdict) &&
+              (item.id !== 'replay' || canReplay);
+            const isDone = isUnlocked && (rank < highestRank || (highestRank === 4 && simulation !== null));
             const isInfeasibleVerdict =
-              simulation && !simulation.verdict.feasible && item.id === 'verdict';
+              isUnlocked && simulation && !simulation.verdict.feasible && item.id === 'verdict';
 
             return (
               <div key={item.id} className="flex items-center gap-1.5">
@@ -382,7 +393,7 @@ export function MissionLab({
               )}
             </div>
           )}
-          {isRunning ? (
+          {isRunning && canViewVerdict ? (
             <button
               type="button"
               onClick={onSkipToVerdict}
@@ -400,7 +411,7 @@ export function MissionLab({
               <span>
                 {priorities.efficiencyWeight}% EFF / {safetyWeight}% SAF
               </span>
-              {simulation && (
+              {simulation && canViewVerdict && (
                 <>
                   <span aria-hidden="true" className="text-[#806B50]">
                     ·
@@ -410,7 +421,7 @@ export function MissionLab({
                       simulation.verdict.feasible ? 'text-[#7AD7A6]' : 'text-[#FF8B83]'
                     }
                   >
-                    {simulation.verdict.feasible ? 'VERIFIED' : 'INFEASIBLE'}
+                    {outcomeLabel}
                   </span>
                 </>
               )}
@@ -1029,6 +1040,7 @@ export function MissionLab({
                   onToggleDebatePlay={onToggleDebatePlay}
                   onStepDebate={onStepDebate}
                   onReplayRound={onReplayDebateRound}
+                  canViewVerdict={canViewVerdict}
                   onSkipToVerdict={onSkipToVerdict}
                   onProceedToVerdict={onProceedToVerdict}
                   canIntervene={Boolean(
@@ -1042,7 +1054,7 @@ export function MissionLab({
               )}
 
               {/* STAGES 04 & 05: JUDGE VERDICT, BENCHMARK, DEBRIEF & SMOOTH REPLAY (PROMPT 5) */}
-              {(stage === 'verdict' || stage === 'replay') && simulation && (
+              {((stage === 'verdict' && canViewVerdict) || (stage === 'replay' && canReplay)) && simulation && (
                 <JudgeDebriefPanel
                   stage={stage}
                   activePreset={activePreset}

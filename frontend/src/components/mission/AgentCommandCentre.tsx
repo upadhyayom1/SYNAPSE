@@ -210,14 +210,16 @@ export function AgentCommandCentre({
               : `REPLAYING SEARCH VISUALIZATION · ${Math.round(clamped * 100)}%`}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onReplayAnalysis}
-          className="h-7 px-2 bg-[#191715] hover:bg-[#29241F] border border-[#554633] hover:border-[#F7B955] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center gap-1 shrink-0 cursor-pointer"
-        >
-          <RotateCcw className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
-          <span>Replay Analysis</span>
-        </button>
+        {simulation.mode !== 'live_debate' && (
+          <button
+            type="button"
+            onClick={onReplayAnalysis}
+            className="h-7 px-2 bg-[#191715] hover:bg-[#29241F] border border-[#554633] hover:border-[#F7B955] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center gap-1 shrink-0 cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
+            <span>Replay Analysis</span>
+          </button>
+        )}
       </div>
 
       {/* Side-by-Side Dual Independent Agent Identity Panels */}

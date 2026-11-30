@@ -1,3 +1,4 @@
+import { canOpenMissionResult } from '../api/live';
 import { useMemo, useState } from 'react';
 import {
   ChevronLeft,
@@ -1230,7 +1231,7 @@ export function TacticalGrid({
                 </button>
                 <button
                   type="button"
-                  disabled={isRunning}
+                  disabled={isRunning || (simulation !== null && !canOpenMissionResult(simulation, 'replay'))}
                   onClick={simulation ? onReplaySimulation : onLaunchSimulation}
                   className="h-7 px-2 border border-[#F7B955]/70 bg-[#29241F] hover:bg-[#252E35] text-[10px] font-mono text-[#F5EBD8] disabled:opacity-40 rounded-[2px] flex items-center gap-1 cursor-pointer"
                 >

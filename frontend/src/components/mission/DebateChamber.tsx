@@ -33,6 +33,7 @@ interface DebateChamberProps {
   onToggleDebatePlay: () => void;
   onStepDebate: (delta: number) => void;
   onReplayRound: (roundNumber: 1 | 2 | 3 | 4) => void;
+  canViewVerdict: boolean;
   onSkipToVerdict: () => void;
   onProceedToVerdict: () => void;
   canIntervene?: boolean;
@@ -78,6 +79,7 @@ export function DebateChamber({
   onToggleDebatePlay,
   onStepDebate,
   onReplayRound,
+  canViewVerdict,
   onSkipToVerdict,
   onProceedToVerdict,
   canIntervene = false,
@@ -99,7 +101,9 @@ export function DebateChamber({
   const activeEntry = revealedEntries[revealedEntries.length - 1] ?? simulation.debateLog[0];
   const activeRoundNumber: 1 | 2 | 3 | 4 = activeEntry?.roundNumber ?? 1;
   const activeRoundLabel = activeEntry?.roundLabel ?? 'ROUND 01 — INITIAL PROPOSALS';
-  const debateConcluded = clampedCount >= totalEntries && totalEntries > 0;
+  const caughtUp = clampedCount >= totalEntries && totalEntries > 0;
+  const awaitingLiveVerdict = simulation.mode === 'live_debate' && !canViewVerdict;
+  const debateConcluded = caughtUp && !awaitingLiveVerdict;
 
   const availableRounds = useMemo(() => {
     const set = new Set<1 | 2 | 3 | 4>();
@@ -224,7 +228,7 @@ export function DebateChamber({
               RECORD {String(clampedCount).padStart(2, '0')} / {String(totalEntries).padStart(2, '0')}
             </div>
             <div className="text-[#9C8C76]">
-              {isDebatePlaying ? 'STREAMING' : debateConcluded ? 'CONCLUDED' : 'PAUSED'}
+              {awaitingLiveVerdict ? simulation.serverStatus : isDebatePlaying ? 'STREAMING' : debateConcluded ? 'CONCLUDED' : 'PAUSED'}
             </div>
           </div>
         </div>
@@ -278,14 +282,16 @@ export function DebateChamber({
               <span>Replay Round</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onSkipToVerdict}
-              className="h-7 px-2 bg-[#080706] hover:bg-[#29241F] border border-[#554633] hover:border-[#F7B955] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center gap-1 cursor-pointer"
-            >
-              <FastForward className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
-              <span>Skip to Verdict</span>
-            </button>
+            {canViewVerdict && (
+              <button
+                type="button"
+                onClick={onSkipToVerdict}
+                className="h-7 px-2 bg-[#080706] hover:bg-[#29241F] border border-[#554633] hover:border-[#F7B955] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center gap-1 cursor-pointer"
+              >
+                <FastForward className="w-3 h-3 text-[#F7B955]" aria-hidden="true" />
+                <span>Skip to Verdict</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -634,6 +640,12 @@ export function DebateChamber({
             <div className="text-[10px] font-mono text-[#9BC5AC]">{interventionNotice}</div>
           )}
         </div>
+      )}
+
+      {caughtUp && awaitingLiveVerdict && (
+        <p role="status" className="border border-[#554633] bg-[#141210] p-3 text-[11px] text-[#C8B99F]">
+          The verdict will open when the live run finishes.
+        </p>
       )}
 
       {/* Debate Concluded Transition Dossier */}
