@@ -90,7 +90,9 @@ The server returns `204` when a terminal cursor has already been consumed.
 
 Project updates by attempt and revision. The snapshot contains current round,
 candidate summaries, bounded recent message references and a verdict when
-available. Use the event history for the full transcript. Use the candidate
+available. Follow the event history cursor until `hasMore` is false to load the full
+transcript. Committed runs serve replay from MongoDB even while their Redis
+state is retained. The `traceComplete` field reports archive completeness. Use the candidate
 and evidence endpoints for navigation records. While running, these return
 the corresponding public engine events. After commit they return the typed
 canonical candidate or evidence record.
