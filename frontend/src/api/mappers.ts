@@ -671,13 +671,18 @@ export function buildBaselineFromGrid(
 function buildComparison(
   selectedProposal: AgentProposal | null,
   baselineProposal: AgentProposal,
-  scores: ScoreBreakdown[]
+  scores: ScoreBreakdown[],
+  liveVerdict?: JudgeVerdict
 ): BaselineComparison {
   if (!selectedProposal?.verification.valid || !selectedProposal.metrics) {
+    const unavailable = liveVerdict && (
+      liveVerdict.selectedProposalId ||
+      !['no_feasible_candidate', 'proven_infeasible', 'invalid_candidates'].includes(liveVerdict.serverOutcome ?? '')
+    );
     return {
-      outcome: 'infeasible',
-      summaryHeadline: 'Mission Halted — No Eligible Verified Route',
-      summaryDetail: 'All competing routes were rejected or failed deterministic feasibility checks.',
+      outcome: unavailable ? 'unavailable' : 'infeasible',
+      summaryHeadline: unavailable ? 'No Selected Route to Compare' : 'No Eligible Verified Route',
+      summaryDetail: unavailable ? '' : 'No candidate qualified for selection under the mission constraints.',
       distanceDelta: null,
       weightedCostDelta: null,
       minClearanceDelta: null,
@@ -762,23 +767,39 @@ function formatEventTime(ts?: string): string {
 
 export function eventsToDebateLog(
   events: WireEvent[],
-  agentNamesById: Record<string, string>
+  agentNamesById: Record<string, string>,
+  recordedMessages: Schema<'RecordedArgument'>[] = []
 ): DebateEntry[] {
   const entries: DebateEntry[] = [];
-  for (const event of events) {
+  const publishedMessages = new Set(events.map((event) => (
+    (event.payload?.argument as Schema<'Argument'> | undefined)?.messageId
+  )));
+  const unpublishedMessages: Pick<WireEvent, 'eventId' | 'timestamp' | 'agentId' | 'round' | 'type' | 'payload'>[] = recordedMessages
+    .filter((record) => !publishedMessages.has(record.argument.messageId))
+    .map((record, index) => ({
+      eventId: record.argument.messageId ?? `archived-message-${index}`,
+      timestamp: record.createdAt,
+      agentId: record.argument.speakerId,
+      round: record.argument.roundNumber,
+      type: 'argument.completed',
+      payload: record,
+    }));
+  const chronologicalEvents = unpublishedMessages.length
+    ? [...events, ...unpublishedMessages].sort((a, b) => Date.parse(a.timestamp ?? '') - Date.parse(b.timestamp ?? ''))
+    : events;
+  for (const event of chronologicalEvents) {
     const p = (event.payload ?? {}) as Record<string, unknown>;
     const speakerRole = roleForAgentId(event.agentId, typeof p.objective === 'string' ? p.objective : null);
     const agentName = event.agentId ? (agentNamesById[event.agentId] ?? event.agentId) : 'System';
-    const roundNum = Math.max(1, Math.min(4, event.round || 1)) as 1 | 2 | 3 | 4;
+    const roundNum = Math.max(0, event.round ?? 0);
     const roundCode = `R${roundNum}`;
     const roundLabel =
-      roundNum === 1
-        ? 'ROUND 01 — PROPOSALS & OPENING CLAIMS'
-        : `ROUND 0${roundNum} — CROSS-EXAMINATION & REVISION`;
+      roundNum === 0 ? 'INITIAL PROPOSALS' : `ROUND ${String(roundNum).padStart(2, '0')}`;
 
     if (event.type === 'proposal.received' || event.type === 'path.verified') {
       const m = (p.metrics ?? {}) as Record<string, unknown>;
       const valid = typeof p.valid === 'boolean' ? p.valid : true;
+      const violations = Array.isArray(p.violations) ? p.violations as Schema<'ViolationRecord'>[] : [];
       entries.push({
         id: event.eventId,
         phase: event.type === 'path.verified' ? 'verification' : 'proposals',
@@ -787,19 +808,21 @@ export function eventsToDebateLog(
         roundCode,
         timestampLabel: formatEventTime(event.timestamp),
         speaker: event.type === 'path.verified' ? 'verifier' : speakerRole,
-        speakerLabel: event.type === 'path.verified' ? `Python Verifier (${agentName})` : agentName,
+        speakerLabel: event.type === 'path.verified' ? 'Python Verifier' : agentName,
         associatedAgent: speakerRole,
         claimType: event.type === 'path.verified' ? 'DETERMINISTIC VERIFICATION' : 'INITIAL PROPOSAL',
         headline:
           typeof p.strategySummary === 'string' && p.strategySummary
             ? p.strategySummary
             : valid
-            ? `${agentName} path verified (${String(p.candidateId ?? '')})`
+            ? `${agentName} route verified`
             : `${agentName} candidate failed verification`,
         body:
           typeof p.justification === 'string' && p.justification
             ? p.justification
-            : `Verified candidate ${String(p.candidateId ?? '')} under mission constraints.`,
+            : event.type === 'proposal.received' || valid
+            ? ''
+            : violations.map((violation) => violation.message).join(' ') || 'The candidate did not pass verification.',
         citedCoords: [],
         evidenceMetrics: [
           ...(typeof m.distanceM === 'number'
@@ -821,7 +844,7 @@ export function eventsToDebateLog(
                 minClearance: typeof m.minClearanceM === 'number' ? m.minClearanceM : null,
                 weightedCost: typeof m.objectiveCost === 'number' ? Number(m.objectiveCost.toFixed(1)) : null,
                 expandedNodes: typeof m.nodesExpanded === 'number' ? m.nodesExpanded : 0,
-                collisions: valid ? 0 : 1,
+                collisions: violations.filter((violation) => violation.code === 'OBSTACLE_COLLISION').length,
               },
             }
           : {}),
@@ -831,10 +854,21 @@ export function eventsToDebateLog(
       event.type === 'challenge.created' ||
       event.type === 'rebuttal.completed'
     ) {
+      const argument = p.argument as Schema<'Argument'> | undefined;
       const summary =
+        argument?.summary ||
         (typeof p.summary === 'string' && p.summary) ||
         (typeof p.explanation === 'string' && p.explanation) ||
-        JSON.stringify(p);
+        'No recorded statement.';
+      const claimType = argument?.argumentType.toUpperCase() ??
+        (event.type === 'challenge.created' ? 'CHALLENGE' :
+          event.type === 'rebuttal.completed' ? 'REBUTTAL' : 'ARGUMENT');
+      const evidence = new Map<string, string>();
+      for (const claim of argument?.claims ?? []) {
+        if (claim.verified === true && claim.claimedValue != null) {
+          evidence.set(claim.metricName, [claim.claimedValue, claim.unit].filter((v) => v != null).join(' '));
+        }
+      }
       entries.push({
         id: event.eventId,
         phase: 'debate',
@@ -843,18 +877,17 @@ export function eventsToDebateLog(
         roundCode,
         timestampLabel: formatEventTime(event.timestamp),
         speaker: speakerRole,
-        speakerLabel: agentName,
+        speakerLabel: argument?.speakerName || agentName,
         associatedAgent: speakerRole,
-        claimType:
-          event.type === 'challenge.created'
-            ? 'CHALLENGE'
-            : event.type === 'rebuttal.completed'
-            ? 'REBUTTAL'
-            : 'ARGUMENT',
+        claimType: p.status === 'rejected' || p.status === 'quarantined'
+          ? `${claimType} · ${p.status.toUpperCase()}`
+          : claimType,
         headline: summary.slice(0, 140),
         body: summary,
         citedCoords: [],
-        evidenceMetrics: [],
+        evidenceMetrics: Array.from(evidence, ([label, value]) => ({
+          label: label.replace(/_/g, ' '), value, tone: 'positive' as const,
+        })),
       });
     } else if (event.type === 'proposal.revised') {
       entries.push({
@@ -1204,6 +1237,12 @@ export function projectLiveDebateToSimulation(params: {
     serverStatus: projection.snapshot.status,
     serverError,
     stopReason,
+    agentFailures: projection.events.flatMap((event) => {
+      const code = event.payload?.code;
+      return event.type === 'agent.failed' && event.agentId && typeof code === 'string'
+        ? [{ agent: agentNamesById[event.agentId] ?? event.agentId, code }]
+        : [];
+    }),
     participantCount,
     gridSnapshot: grid,
     priorities,
@@ -1216,7 +1255,7 @@ export function projectLiveDebateToSimulation(params: {
     selectedProposal,
     debateLog: eventsToDebateLog(projection.events, agentNamesById),
     verdict,
-    comparison: buildComparison(selectedProposal, baselineProposal, scores),
+    comparison: buildComparison(selectedProposal, baselineProposal, scores, verdict),
   };
 }
 
@@ -1306,29 +1345,7 @@ export function hydrateArchivedDebateToRecord(params: {
     ? mappedProposals.find((p) => p.id === winningCid && p.verification.valid) ?? null
     : null;
 
-  const debateLog =
-    debate?.messages && debate.messages.length > 0
-      ? debate.messages.map((rec, idx) => {
-          const arg = rec.argument;
-          const role = roleForAgentId(arg.speakerId);
-          return {
-            id: arg.messageId || `msg-${idx}`,
-            phase: 'debate' as const,
-            roundNumber: Math.max(1, Math.min(4, arg.roundNumber)) as 1 | 2 | 3 | 4,
-            roundLabel: `ROUND 0${arg.roundNumber}`,
-            roundCode: `R${arg.roundNumber}`,
-            timestampLabel: formatEventTime(rec.createdAt ?? summary.updatedAt),
-            speaker: role,
-            speakerLabel: arg.speakerName || agentNamesById[arg.speakerId] || arg.speakerId,
-            associatedAgent: role,
-            claimType: arg.argumentType.toUpperCase(),
-            headline: arg.summary.slice(0, 120),
-            body: arg.summary,
-            citedCoords: [],
-            evidenceMetrics: [],
-          };
-        })
-      : eventsToDebateLog(events, agentNamesById);
+  const debateLog = eventsToDebateLog(events, agentNamesById, debate?.messages);
 
   const verdict: JudgeVerdict = wireVerdict
     ? {
@@ -1353,11 +1370,13 @@ export function hydrateArchivedDebateToRecord(params: {
         selectedProposalId: null,
         selectedAgent: null,
         selectedLabel: summary.status,
-        rationaleHeadline: results?.errorCode || summary.status,
+        rationaleHeadline: debate?.stopReason === 'rebuttal_failed' ? 'Required rebuttal unavailable' : results?.errorCode || summary.status,
         rationaleBody:
           results?.errorCode === 'PROVIDER_NOT_CONFIGURED'
             ? 'LLM provider credentials are not configured in backend/.env.'
-            : 'The archived result has no judge verdict.',
+            : debate?.stopReason === 'rebuttal_failed'
+              ? 'The required evidence-backed rebuttal did not complete. This run stopped before the judge evaluated its routes.'
+              : 'The archived result has no judge verdict.',
         deterministicCheckPassed: false,
         scores,
       };
@@ -1369,6 +1388,10 @@ export function hydrateArchivedDebateToRecord(params: {
     serverStatus: summary.status,
     serverError: results?.errorCode ?? null,
     stopReason: debate?.stopReason ?? null,
+    agentFailures: debate?.failures?.map((failure) => ({
+      agent: agentNamesById[failure.agentId] ?? failure.agentId,
+      code: failure.code,
+    })),
     participantCount: detail.config.agents.length,
     gridSnapshot: grid,
     priorities,
@@ -1381,7 +1404,7 @@ export function hydrateArchivedDebateToRecord(params: {
     selectedProposal,
     debateLog,
     verdict,
-    comparison: buildComparison(selectedProposal, baselineProposal, scores),
+    comparison: buildComparison(selectedProposal, baselineProposal, scores, verdict),
   };
 
   return {

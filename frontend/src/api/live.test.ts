@@ -2,16 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEvent, canOpenMissionResult, compareCursor, fromSnapshot, parseEvent, terminal } from './live';
 import { MutationKeys } from './client';
+import { loadDebateEvents } from './backend';
 import {
   buildAgentConfigs,
   buildDebateInput,
   buildJudgeWeights,
+  eventsToDebateLog,
   pickModelProfile,
   projectLiveDebateToSimulation,
   visualGridToWireGrid,
   wireGridToVisualGrid,
 } from './mappers';
-import type { Snapshot, WireEvent } from './types';
+import type { Schema, Snapshot, WireEvent } from './types';
 
 const snapshot: Snapshot = {
   sessionId: 'run',
@@ -302,6 +304,25 @@ test('projectLiveDebateToSimulation projects live candidates and verdict events'
   assert.equal(canOpenMissionResult(failed, 'verdict'), true);
   assert.equal(canOpenMissionResult(failed, 'replay'), false);
   assert.equal(canOpenMissionResult({ ...sim, mode: 'algorithm_demo' }, 'verdict'), true);
+  const aborted = projectLiveDebateToSimulation({
+    ...input,
+    projection: {
+      ...p,
+      snapshot: { ...p.snapshot, status: 'COMPLETED' },
+      events: [...p.events, {
+        ...event,
+        type: 'agent.failed',
+        agentId: agents[1].agentId,
+        payload: { code: 'INVALID_STRUCTURED_OUTPUT' },
+      }],
+      verdict: { ...p.verdict!, outcome: 'execution_failure', selectedCandidateId: null },
+    },
+  });
+  assert.equal(aborted.comparison.outcome, 'unavailable');
+  assert.equal(aborted.verdict.scores.length, 1);
+  assert.deepEqual(aborted.agentFailures, [{ agent: agents[1].name, code: 'INVALID_STRUCTURED_OUTPUT' }]);
+  assert.equal(canOpenMissionResult(aborted, 'replay'), false);
+
 });
 
 test('pickModelProfile defaults to server primary and supports switching to Ollama or Gemini', () => {
@@ -337,4 +358,43 @@ test('pickModelProfile defaults to server primary and supports switching to Olla
   const geminiProfile = pickModelProfile(caps, { provider: 'gemini' });
   assert.equal(geminiProfile.provider, 'gemini');
   assert.equal(geminiProfile.modelId, 'gemini-2.5-flash');
+});
+
+
+test('complete debate follows archive cursors and reads structured replay records', async () => {
+  const argument: Schema<'Argument'> = {
+    messageId: 'arg-5',
+    sessionId: event.sessionId,
+    roundNumber: 5,
+    phase: 'rebuttal',
+    speakerId: 'alpha',
+    speakerName: 'Alpha',
+    argumentType: 'rebuttal',
+    summary: 'This route has verified clearance.',
+    claims: [{
+      targetCandidateId: 'c1', environmentRevision: 1, metricName: 'min_clearance_m',
+      statement: 'Clearance is 2 m.', evidenceId: 'e1', claimedValue: 2, unit: 'm', verified: true,
+    }],
+  };
+  const record: Schema<'RecordedArgument'> = { argument, status: 'accepted', createdAt: event.timestamp };
+  const verified: WireEvent = { ...event, eventId: 'verified', round: 0, type: 'path.verified', payload: { valid: true } };
+  const rebuttal: WireEvent = { ...event, eventId: 'reb', round: 5, type: 'rebuttal.completed', payload: record };
+  const verdict: WireEvent = { ...event, eventId: 'verdict', round: 5, type: 'judge.verdict', payload: { outcome: 'selected', rationale: 'Route chosen.' } };
+  const seen: (string | undefined)[] = [];
+  const history = await loadDebateEvents(async (cursor) => {
+    seen.push(cursor);
+    return cursor
+      ? { items: [{ event: rebuttal, cursor: '2-0' }, { event: verdict, cursor: '3-0' }], hasMore: false, source: 'mongo', traceComplete: true, nextCursor: null }
+      : { items: [{ event: verified, cursor: '1-0' }], hasMore: true, source: 'mongo', traceComplete: true, nextCursor: 'next' };
+  });
+  const entries = eventsToDebateLog(history.events, { alpha: 'Alpha' }, [record]);
+  assert.deepEqual(seen, [undefined, 'next']);
+  assert.deepEqual(entries.map((entry) => entry.phase), ['verification', 'debate', 'verdict']);
+  assert.equal(entries[1].roundNumber, 5);
+  assert.equal(entries[1].body, argument.summary);
+  assert.deepEqual(entries[1].evidenceMetrics, [{ label: 'min clearance m', value: '2 m', tone: 'positive' }]);
+  assert.equal(history.traceComplete, true);
+  await assert.rejects(loadDebateEvents(async () => ({
+    items: [], hasMore: true, source: 'mongo', nextCursor: 'stuck', traceComplete: null,
+  })), /Invalid debate history cursor/);
 });

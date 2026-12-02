@@ -26,7 +26,7 @@ import {
 } from './data/mockArchive';
 import { ApiError, setCsrf, setUnauthorizedHandler } from './api/client';
 import { canOpenMissionResult, LiveConnection, terminal, type Projection } from './api/live';
-import { backendApi, hydrateDebateRecord, runServerNavigationPreview } from './api/backend';
+import { backendApi, hydrateDebateRecord, loadCompleteDebate, runServerNavigationPreview } from './api/backend';
 import {
   buildAgentConfigs,
   buildBaselineFromGrid,
@@ -181,6 +181,7 @@ export default function App() {
   const [analysisProgress, setAnalysisProgress] = useState(0);
   const [isAnalysisAnimating, setIsAnalysisAnimating] = useState(false);
   const [visibleDebateCount, setVisibleDebateCount] = useState(0);
+  const [debatePlaybackEnd, setDebatePlaybackEnd] = useState<number | null>(null);
   const [isDebatePlaying, setIsDebatePlaying] = useState(false);
   const [highlightedCoord, setHighlightedCoord] = useState<Coord | null>(null);
   const [routeFocus, setRouteFocus] = useState<RouteFocus>('all');
@@ -188,6 +189,7 @@ export default function App() {
 
   // Live SSE connections & run controls
   const debateLiveRef = useRef<LiveConnection | null>(null);
+  const debateHistoryRequest = useRef(0);
   const benchmarkLiveRef = useRef<LiveConnection | null>(null);
   const [liveProjection, setLiveProjection] = useState<Projection | null>(null);
   const [liveRunStatus, setLiveRunStatus] = useState<string | null>(null);
@@ -328,6 +330,7 @@ export default function App() {
   );
 
   const stopLiveDebateStream = useCallback(() => {
+    debateHistoryRequest.current += 1;
     debateLiveRef.current?.stop();
     debateLiveRef.current = null;
   }, []);
@@ -346,6 +349,7 @@ export default function App() {
     setSimulation(null);
     setAnalysisProgress(0);
     setVisibleDebateCount(0);
+    setDebatePlaybackEnd(null);
     setHighlightedCoord(null);
     setRouteFocus('all');
     setPlaybackProgress(0);
@@ -639,6 +643,7 @@ export default function App() {
             setHighestStage(canOpenMissionResult(projected, 'replay') ? 'replay' : 'verdict');
             setStage('verdict');
             setLiveRunError(projected.serverError ?? null);
+            const historyRequestAtTerminal = debateHistoryRequest.current;
             void (async () => {
               const summary: RunSummary = {
                 sessionId,
@@ -654,9 +659,14 @@ export default function App() {
               );
               if (debateLiveRef.current !== conn) return;
               if (hydrated) {
-                setSimulation(hydrated.simulation);
+                const historyRequested = debateHistoryRequest.current !== historyRequestAtTerminal;
+                setSimulation((current) => historyRequested && current ? {
+                  ...hydrated.simulation,
+                  debateLog: current.debateLog,
+                  debateHistoryStatus: current.debateHistoryStatus,
+                } : hydrated.simulation);
                 setHighestStage(canOpenMissionResult(hydrated.simulation, 'replay') ? 'replay' : 'verdict');
-                setVisibleDebateCount(hydrated.simulation.debateLog.length);
+                if (!historyRequested) setVisibleDebateCount(hydrated.simulation.debateLog.length);
                 if (hydrated.simulation.selectedProposal?.path) {
                   setPlaybackProgress(hydrated.simulation.selectedProposal.path.length - 1);
                 }
@@ -927,34 +937,24 @@ export default function App() {
     return () => window.cancelAnimationFrame(rafId);
   }, [isAnalysisAnimating, simulation, playbackSpeed]);
 
-  // Stage 03 Debate sequential streaming timer (for server_preview & local_demo)
+  // Replay locally recorded entries after a live run reaches a terminal state.
   useEffect(() => {
-    if (!isDebatePlaying || stage !== 'debate' || !simulation || simulation.mode === 'live_debate') {
-      return;
-    }
-    const total = simulation.debateLog.length;
-    if (visibleDebateCount >= total) {
+    if (!isDebatePlaying || stage !== 'debate' || !simulation || !canOpenMissionResult(simulation, 'verdict')) return;
+    const end = debatePlaybackEnd ?? simulation.debateLog.length;
+    if (visibleDebateCount >= end) {
       setIsDebatePlaying(false);
-      setIsRunning(false);
-      setHighestStage((prev) => (STAGE_ORDER[prev] < STAGE_ORDER.verdict ? 'verdict' : prev));
+      if (simulation.mode !== 'live_debate' && visibleDebateCount >= simulation.debateLog.length) {
+        setIsRunning(false);
+        setHighestStage((prev) => (STAGE_ORDER[prev] < STAGE_ORDER.verdict ? 'verdict' : prev));
+      }
       return;
     }
 
-    const intervalMs = Math.round(520 / playbackSpeed);
     const id = window.setTimeout(() => {
-      setVisibleDebateCount((c) => {
-        const next = Math.min(total, c + 1);
-        if (next >= total) {
-          setIsDebatePlaying(false);
-          setIsRunning(false);
-          setHighestStage((prev) => (STAGE_ORDER[prev] < STAGE_ORDER.verdict ? 'verdict' : prev));
-        }
-        return next;
-      });
-    }, intervalMs);
-
+      setVisibleDebateCount((count) => Math.min(end, count + 1));
+    }, Math.round(520 / playbackSpeed));
     return () => window.clearTimeout(id);
-  }, [isDebatePlaying, stage, visibleDebateCount, playbackSpeed, simulation]);
+  }, [isDebatePlaying, stage, visibleDebateCount, debatePlaybackEnd, playbackSpeed, simulation]);
 
   // Stage 05 Smooth Interpolated Replay 60fps requestAnimationFrame driver
   useEffect(() => {
@@ -995,7 +995,8 @@ export default function App() {
   }, [isPlayingPlayback, playbackSpeed, simulation]);
 
   const handleToggleDebatePlay = useCallback(() => {
-    if (!simulation) return;
+    if (!simulation?.debateLog.length || !canOpenMissionResult(simulation, 'verdict')) return;
+    setDebatePlaybackEnd(null);
     const total = simulation.debateLog.length;
     setIsDebatePlaying((prev) => {
       if (!prev && visibleDebateCount >= total) {
@@ -1023,12 +1024,17 @@ export default function App() {
   );
 
   const handleReplayDebateRound = useCallback(
-    (roundNumber: 1 | 2 | 3 | 4) => {
-      if (!simulation) return;
-      const firstIdx = simulation.debateLog.findIndex((e) => e.roundNumber === roundNumber);
-      const startCount = firstIdx >= 0 ? firstIdx + 1 : 1;
-      setVisibleDebateCount(startCount);
-      setIsDebatePlaying(true);
+    (roundNumber: number) => {
+      if (!simulation || !canOpenMissionResult(simulation, 'verdict')) return;
+      const first = simulation.debateLog.findIndex((entry) => entry.roundNumber === roundNumber);
+      if (first < 0) return;
+      const last = simulation.debateLog.reduce(
+        (lastIndex, entry, index) => entry.roundNumber === roundNumber ? index : lastIndex,
+        first
+      );
+      setVisibleDebateCount(first + 1);
+      setDebatePlaybackEnd(last + 1);
+      setIsDebatePlaying(first < last);
     },
     [simulation]
   );
@@ -1075,15 +1081,38 @@ export default function App() {
     setLayers((prev) => ({ ...prev, exploredNodes: false, frontier: false }));
   }, [stopLiveDebateStream]);
 
-  const handleViewCompleteDebate = useCallback(() => {
+  const handleViewCompleteDebate = useCallback(async () => {
     if (!simulation) return;
     setIsAnalysisAnimating(false);
     setIsDebatePlaying(false);
     setIsPlayingPlayback(false);
     setIsRunning(false);
+    setDebatePlaybackEnd(null);
     setVisibleDebateCount(simulation.debateLog.length);
     setStage('debate');
     setLayers((prev) => ({ ...prev, exploredNodes: false, frontier: false }));
+
+    const sessionId = simulation.serverSessionId;
+    if (simulation.mode !== 'live_debate' || !sessionId || !terminal(simulation.serverStatus)) return;
+
+    const requestId = ++debateHistoryRequest.current;
+    setSimulation({ ...simulation, debateHistoryStatus: 'loading' });
+    try {
+      const history = await loadCompleteDebate(sessionId);
+      if (debateHistoryRequest.current !== requestId) return;
+      setSimulation((current) => current?.runId === simulation.runId ? {
+        ...current,
+        debateLog: history.entries,
+        debateHistoryStatus: history.traceComplete ? undefined : 'partial',
+      } : current);
+      setVisibleDebateCount(history.entries.length);
+    } catch {
+      if (debateHistoryRequest.current !== requestId) return;
+      setSimulation((current) => current?.runId === simulation.runId ? {
+        ...current,
+        debateHistoryStatus: 'unavailable',
+      } : current);
+    }
   }, [simulation]);
 
   const handleCreateNewMission = useCallback(() => {

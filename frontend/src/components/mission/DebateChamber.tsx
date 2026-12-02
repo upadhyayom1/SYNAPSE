@@ -32,7 +32,8 @@ interface DebateChamberProps {
   onChangeRouteFocus: (focus: RouteFocus) => void;
   onToggleDebatePlay: () => void;
   onStepDebate: (delta: number) => void;
-  onReplayRound: (roundNumber: 1 | 2 | 3 | 4) => void;
+  onReplayRound: (roundNumber: number) => void;
+  onReloadHistory: () => void;
   canViewVerdict: boolean;
   onSkipToVerdict: () => void;
   onProceedToVerdict: () => void;
@@ -79,6 +80,7 @@ export function DebateChamber({
   onToggleDebatePlay,
   onStepDebate,
   onReplayRound,
+  onReloadHistory,
   canViewVerdict,
   onSkipToVerdict,
   onProceedToVerdict,
@@ -86,7 +88,7 @@ export function DebateChamber({
   onSubmitChallenge,
   onRequestRound,
 }: DebateChamberProps) {
-  const [roundFilter, setRoundFilter] = useState<'all' | 1 | 2 | 3 | 4>('all');
+  const [roundFilter, setRoundFilter] = useState<'all' | number>('all');
   const [interventionReason, setInterventionReason] = useState('');
   const [interventionBusy, setInterventionBusy] = useState(false);
   const [interventionNotice, setInterventionNotice] = useState<string | null>(null);
@@ -99,14 +101,20 @@ export function DebateChamber({
   );
 
   const activeEntry = revealedEntries[revealedEntries.length - 1] ?? simulation.debateLog[0];
-  const activeRoundNumber: 1 | 2 | 3 | 4 = activeEntry?.roundNumber ?? 1;
+  const activeRoundNumber = activeEntry?.roundNumber ?? 1;
   const activeRoundLabel = activeEntry?.roundLabel ?? 'ROUND 01 — INITIAL PROPOSALS';
   const caughtUp = clampedCount >= totalEntries && totalEntries > 0;
   const awaitingLiveVerdict = simulation.mode === 'live_debate' && !canViewVerdict;
-  const debateConcluded = caughtUp && !awaitingLiveVerdict;
+  const historyStatus = simulation.debateHistoryStatus;
+  const incompleteDebate = simulation.mode === 'live_debate' &&
+    (simulation.stopReason === 'rebuttal_failed' || simulation.stopReason === 'insufficient_proposals' ||
+      simulation.stopReason === 'deadline_exceeded' || simulation.stopReason === 'budget_exhausted');
+  const hasVerdict = Boolean(simulation.verdict.serverOutcome) || simulation.mode !== 'live_debate';
+  const playbackDisabled = awaitingLiveVerdict || historyStatus === 'loading' || totalEntries === 0;
+  const debateConcluded = caughtUp && !awaitingLiveVerdict && !historyStatus;
 
   const availableRounds = useMemo(() => {
-    const set = new Set<1 | 2 | 3 | 4>();
+    const set = new Set<number>();
     for (const e of simulation.debateLog) {
       set.add(e.roundNumber);
     }
@@ -117,6 +125,26 @@ export function DebateChamber({
     if (roundFilter === 'all') return revealedEntries;
     return revealedEntries.filter((e) => e.roundNumber === roundFilter);
   }, [revealedEntries, roundFilter]);
+
+  const selectRound = (round: 'all' | number) => {
+    setRoundFilter(round);
+    if (awaitingLiveVerdict || !totalEntries) return;
+    const last = round === 'all'
+      ? totalEntries - 1
+      : simulation.debateLog.reduce((lastIndex, entry, index) =>
+          entry.roundNumber === round ? index : lastIndex, -1);
+    if (last >= 0) onStepDebate(last + 1 - clampedCount);
+  };
+
+  const previousMatchingEntry = roundFilter === 'all'
+    ? clampedCount - 2
+    : displayedEntries.length > 1
+      ? simulation.debateLog.indexOf(displayedEntries[displayedEntries.length - 2])
+      : -1;
+  const nextMatchingEntry = roundFilter === 'all'
+    ? clampedCount < totalEntries ? clampedCount : -1
+    : simulation.debateLog.findIndex((entry, index) =>
+        index >= clampedCount && entry.roundNumber === roundFilter);
 
   const handleCoordHover = (coord: Coord | null, associatedAgent?: 'efficiency' | 'safety') => {
     onHighlightCoord(coord);
@@ -200,11 +228,11 @@ export function DebateChamber({
   return (
     <div className="space-y-3" data-testid="stage-debate-panel">
       {/* Official Tactical Debate Header + Active Speaker & Round Status */}
-      <div className="bg-[#090909] border border-[#3A3026] p-3 space-y-2.5">
+      <div className="sticky -top-4 z-10 bg-[#090909] border border-[#3A3026] p-3 space-y-2.5 shadow-md">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#F7B955] truncate">
-              {debateConcluded ? 'ROUND 04 — REVIEW COMPLETE' : activeRoundLabel}
+              {debateConcluded ? 'REVIEW COMPLETE' : activeRoundLabel}
             </div>
             <div className="text-[11px] font-mono text-[#C8B99F] flex items-center gap-1.5 mt-0.5">
               <span className="text-[#9C8C76]">SPEAKER:</span>
@@ -238,6 +266,7 @@ export function DebateChamber({
           <div className="flex items-center gap-1">
             <button
               type="button"
+              disabled={playbackDisabled}
               onClick={onToggleDebatePlay}
               className="h-7 px-2 bg-[#191715] hover:bg-[#29241F] border border-[#554633] hover:border-[#F7B955] text-[10px] font-mono text-[#F5EBD8] rounded-[2px] flex items-center gap-1 cursor-pointer"
             >
@@ -252,8 +281,8 @@ export function DebateChamber({
             <button
               type="button"
               aria-label="Previous debate entry"
-              disabled={clampedCount <= 1}
-              onClick={() => onStepDebate(-1)}
+              disabled={previousMatchingEntry < 0}
+              onClick={() => onStepDebate(previousMatchingEntry + 1 - clampedCount)}
               className="h-7 px-1.5 bg-[#080706] hover:bg-[#29241F] border border-[#3A3026] text-[10px] font-mono text-[#C8B99F] hover:text-[#F5EBD8] disabled:opacity-35 rounded-[2px] flex items-center gap-0.5 cursor-pointer disabled:cursor-not-allowed"
             >
               <ChevronLeft className="w-3 h-3" aria-hidden="true" />
@@ -263,8 +292,8 @@ export function DebateChamber({
             <button
               type="button"
               aria-label="Next debate entry"
-              disabled={clampedCount >= totalEntries}
-              onClick={() => onStepDebate(1)}
+              disabled={nextMatchingEntry < 0}
+              onClick={() => onStepDebate(nextMatchingEntry + 1 - clampedCount)}
               className="h-7 px-1.5 bg-[#080706] hover:bg-[#29241F] border border-[#3A3026] text-[10px] font-mono text-[#C8B99F] hover:text-[#F5EBD8] disabled:opacity-35 rounded-[2px] flex items-center gap-0.5 cursor-pointer disabled:cursor-not-allowed"
             >
               <span>Next</span>
@@ -275,6 +304,7 @@ export function DebateChamber({
           <div className="flex items-center gap-1">
             <button
               type="button"
+              disabled={playbackDisabled}
               onClick={() => onReplayRound(roundFilter === 'all' ? activeRoundNumber : roundFilter)}
               className="h-7 px-2 bg-[#080706] hover:bg-[#29241F] border border-[#3A3026] text-[10px] font-mono text-[#C8B99F] hover:text-[#F5EBD8] rounded-[2px] flex items-center gap-1 cursor-pointer"
             >
@@ -297,7 +327,7 @@ export function DebateChamber({
 
         {/* Round Inspection Filter Tabs */}
         <div
-          className="grid grid-cols-5 gap-1 pt-1.5 border-t border-[#2B251F]"
+          className="flex flex-wrap gap-1 pt-1.5 border-t border-[#2B251F]"
           role="tablist"
           aria-label="Debate round filter"
         >
@@ -305,7 +335,7 @@ export function DebateChamber({
             type="button"
             role="tab"
             aria-selected={roundFilter === 'all'}
-            onClick={() => setRoundFilter('all')}
+            onClick={() => selectRound('all')}
             className={`h-6 px-1 border rounded-[2px] text-[10px] font-mono cursor-pointer text-center truncate ${
               roundFilter === 'all'
                 ? 'bg-[#29241F] border-[#F7B955] text-[#F5EBD8]'
@@ -315,17 +345,10 @@ export function DebateChamber({
             ALL ({clampedCount})
           </button>
           {availableRounds.map((rn) => {
-            const countInRound = revealedEntries.filter((e) => e.roundNumber === rn).length;
-            const fullTitle =
-              rn === 1
-                ? 'Round 01 — Initial Proposals'
-                : rn === 2
-                ? 'Round 02 — Challenge'
-                : rn === 3
-                ? 'Round 03 — Rebuttal'
-                : 'Round 04 — Revision';
-            const shortTitle =
-              rn === 1 ? 'R01' : rn === 2 ? 'R02' : rn === 3 ? 'R03' : 'R04';
+            const countInRound = (awaitingLiveVerdict ? revealedEntries : simulation.debateLog)
+              .filter((entry) => entry.roundNumber === rn).length;
+            const fullTitle = simulation.debateLog.find((entry) => entry.roundNumber === rn)?.roundLabel;
+            const shortTitle = rn === 0 ? 'PROPOSALS' : `R${String(rn).padStart(2, '0')}`;
             return (
               <button
                 key={rn}
@@ -334,7 +357,7 @@ export function DebateChamber({
                 title={fullTitle}
                 aria-selected={roundFilter === rn}
                 disabled={countInRound === 0}
-                onClick={() => setRoundFilter(rn)}
+                onClick={() => selectRound(rn)}
                 className={`h-6 px-1 border rounded-[2px] text-[10px] font-mono cursor-pointer text-center truncate disabled:opacity-35 ${
                   roundFilter === rn
                     ? 'bg-[#29241F] border-[#F7B955] text-[#F5EBD8]'
@@ -348,9 +371,38 @@ export function DebateChamber({
         </div>
       </div>
 
+      {historyStatus && (
+        <div role="status" className="border border-[#554633] p-3 text-[11px] text-[#C8B99F]">
+          {historyStatus === 'loading' && 'Loading archived debate history…'}
+          {historyStatus === 'partial' && 'The backend archived an incomplete trace. Showing the available records.'}
+          {historyStatus === 'unavailable' && (
+            <>
+              Could not load the full transcript.{' '}
+              <button type="button" onClick={onReloadHistory} className="text-[#F7B955] underline">
+                Retry loading transcript
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {totalEntries === 0 && !historyStatus && !awaitingLiveVerdict && (
+        <p role="status" className="p-3 text-[11px] text-[#C8B99F]">No debate records were captured.</p>
+      )}
+
       {/* Structured Tactical Record Cards (No Chat Bubbles) */}
       <div className="space-y-2.5">
         {displayedEntries.map((entry, idx) => {
+          if (entry.claimType === 'ERROR') {
+            return (
+              <details key={entry.id} className="border border-[#634039] bg-[#1B1211] px-3 py-2">
+                <summary className="cursor-pointer text-xs leading-5 text-[#FFBAAE]">
+                  {entry.speakerLabel} · {entry.headline.replace(/_/g, ' ').toLowerCase()}
+                  <span className="ml-2 text-[#C8B99F]">{entry.timestampLabel}</span>
+                </summary>
+                <p className="mt-1 break-words text-xs leading-relaxed text-[#E0C6BA]">{entry.body}</p>
+              </details>
+            );
+          }
           const accent = speakerAccent(entry.speaker);
           const prevEntry = idx > 0 ? displayedEntries[idx - 1] : null;
           const showRoundDivider = !prevEntry || prevEntry.roundNumber !== entry.roundNumber;
@@ -376,17 +428,17 @@ export function DebateChamber({
                 style={{ borderLeftWidth: '2px', borderLeftColor: accent }}
               >
                 {/* Record Header */}
-                <div className="px-3 py-2 bg-[#141210] border-b border-[#2B251F] flex items-center justify-between gap-2">
+                <div className="px-3 py-2 bg-[#141210] border-b border-[#2B251F] flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                   <div className="flex items-center gap-2 min-w-0">
-                    <AgentGlyph role={entry.speaker} size={32} className="shrink-0" />
+                    <AgentGlyph role={entry.speaker} size={18} className="shrink-0" />
                     <span
-                      className="text-[11px] font-mono font-semibold uppercase tracking-[0.04em] truncate"
+                      className="text-xs font-semibold tracking-wide break-words"
                       style={{ color: accent }}
                     >
                       {entry.speakerLabel}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
                     <span className="text-[#F5EBD8]">{entry.claimType}</span>
                     <span aria-hidden="true" className="text-[#806B50]">·</span>
                     <span className="text-[#9C8C76]">{entry.roundCode}</span>
@@ -397,17 +449,19 @@ export function DebateChamber({
 
                 {/* Argument Body with Inline Interactive Coordinates */}
                 <div className="p-3 space-y-2.5">
-                  <div>
-                    <h4 className="font-sans text-[13px] font-medium text-[#F5EBD8] leading-snug mb-1">
-                      {entry.headline}
+                  {(!entry.body || !entry.body.startsWith(entry.headline)) && (
+                    <h4 className="text-sm font-medium text-[#F5EBD8] leading-6 break-words">
+                      {renderInlineCoordinateText(entry.headline, entry.associatedAgent)}
                     </h4>
-                    <p className="text-[12px] text-[#C8B99F] leading-relaxed">
+                  )}
+                  {entry.body && (
+                    <p className="text-sm text-[#E4D8C2] leading-6 break-words">
                       {renderInlineCoordinateText(entry.body, entry.associatedAgent)}
                     </p>
-                  </div>
+                  )}
 
                   {/* Evidence Metrics Grid */}
-                  {entry.evidenceMetrics.length > 0 && (
+                  {entry.evidenceMetrics.length > 0 && !entry.verificationRecord && (
                     <div className="grid grid-cols-3 gap-1.5">
                       {entry.evidenceMetrics.map((m) => (
                         <div
@@ -503,7 +557,7 @@ export function DebateChamber({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="uppercase tracking-[0.08em] text-[#C8B99F]">
-                        VERIFICATION RECORD · {entry.verificationRecord.label}
+                        Route verification
                       </span>
                       <span
                         className={`inline-flex items-center gap-1 font-semibold ${
@@ -522,25 +576,25 @@ export function DebateChamber({
                         </span>
                       </span>
                     </div>
-                    <div className="grid grid-cols-5 gap-1 text-[9px] tabular-nums">
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-[11px] tabular-nums">
                       <div>
-                        <span className="text-[#9C8C76] block">DIST</span>
+                        <span className="text-[#9C8C76] block">Distance</span>
                         <span className="text-[#F5EBD8]">
                           {entry.verificationRecord.distance !== null
-                            ? `${entry.verificationRecord.distance}`
+                            ? `${entry.verificationRecord.distance}${simulation.mode === 'live_debate' ? ' m' : ' steps'}`
                             : '—'}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[#9C8C76] block">MIN CLR</span>
+                        <span className="text-[#9C8C76] block">Clearance</span>
                         <span className="text-[#F5EBD8]">
                           {entry.verificationRecord.minClearance !== null
-                            ? `${entry.verificationRecord.minClearance}c`
+                            ? `${entry.verificationRecord.minClearance}${simulation.mode === 'live_debate' ? ' m' : ' cells'}`
                             : '—'}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[#9C8C76] block">W-COST</span>
+                        <span className="text-[#9C8C76] block">Cost</span>
                         <span className="text-[#F5EBD8]">
                           {entry.verificationRecord.weightedCost !== null
                             ? entry.verificationRecord.weightedCost.toFixed(1)
@@ -548,13 +602,13 @@ export function DebateChamber({
                         </span>
                       </div>
                       <div>
-                        <span className="text-[#9C8C76] block">NODES</span>
+                        <span className="text-[#9C8C76] block">Expanded</span>
                         <span className="text-[#F5EBD8]">
                           {entry.verificationRecord.expandedNodes}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[#9C8C76] block">COLLIS</span>
+                        <span className="text-[#9C8C76] block">Collisions</span>
                         <span
                           className={
                             entry.verificationRecord.collisions === 0
@@ -657,24 +711,14 @@ export function DebateChamber({
           className="bg-[#141210] border border-[#554633] p-3.5 space-y-3"
           data-testid="debate-concluded-panel"
         >
-          <div className="space-y-1 font-mono">
-            <div className="text-[11px] font-semibold tracking-[0.12em] text-[#F5EBD8] uppercase">
-              DEBATE CONCLUDED
-            </div>
-            <div className="grid grid-cols-1 gap-0.5 text-[10px] text-[#C8B99F]">
-              <div className="flex items-center gap-1.5">
-                <Check className="w-3 h-3 text-[#7AD7A6] shrink-0" aria-hidden="true" />
-                <span>ALL PROPOSALS REVIEWED</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Check className="w-3 h-3 text-[#7AD7A6] shrink-0" aria-hidden="true" />
-                <span>VERIFICATION RECORDS AVAILABLE</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 text-center text-[#F7B955] shrink-0">›</span>
-                <span className="text-[#F5EBD8]">AWAITING JUDGE DECISION</span>
-              </div>
-            </div>
+          <div>
+            <h3 className="text-sm font-semibold text-[#F5EBD8]">
+              {incompleteDebate ? 'Debate ended early' : 'Transcript complete'}
+            </h3>
+            <p className="mt-1 text-xs text-[#C8B99F]">
+              {hasVerdict ? 'The route assessment is available in the verdict panel.' :
+                'This run ended before the judge recorded a verdict.'}
+            </p>
           </div>
 
           <button
@@ -682,7 +726,7 @@ export function DebateChamber({
             onClick={onProceedToVerdict}
             className="w-full h-9 bg-[#F7B955] hover:bg-[#FFD78D] text-[#080706] text-[12px] font-semibold tracking-wide rounded-[2px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
-            <span>Proceed to Judge Verdict</span>
+            <span>{hasVerdict ? 'View verdict' : 'View run outcome'}</span>
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </motion.div>

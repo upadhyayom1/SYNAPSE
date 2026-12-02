@@ -80,7 +80,7 @@ export function DebateArchive({
   const filteredRecords = useMemo(() => {
     return records.filter((rec) => {
       if (revisedOnly && !rec.simulation.revisedProposal) return false;
-      if (winnerFilter === 'infeasible') return !rec.simulation.verdict.feasible;
+      if (winnerFilter === 'infeasible') return rec.simulation.comparison.outcome === 'infeasible';
       if (winnerFilter === 'efficiency')
         return rec.simulation.verdict.selectedAgent === 'efficiency';
       if (winnerFilter === 'safety')
@@ -280,7 +280,7 @@ export function DebateArchive({
                               ? 'PARITY'
                               : comparison.outcome === 'infeasible'
                               ? 'NO ROUTE'
-                              : 'TRADEOFF'}
+                              : comparison.outcome === 'unavailable' ? 'UNAVAILABLE' : 'TRADEOFF'}
                           </span>
                         </td>
                       </tr>

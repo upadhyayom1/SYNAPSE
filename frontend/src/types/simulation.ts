@@ -114,7 +114,7 @@ export interface VerificationRecordStrip {
 export interface DebateEntry {
   id: string;
   phase: 'proposals' | 'verification' | 'debate' | 'verdict';
-  roundNumber: 1 | 2 | 3 | 4;
+  roundNumber: number;
   roundLabel: string;
   roundCode: string;
   timestampLabel: string;
@@ -162,7 +162,8 @@ export interface BaselineComparison {
     | 'debate_improved'
     | 'baseline_parity'
     | 'baseline_faster_tradeoff'
-    | 'infeasible';
+    | 'infeasible'
+    | 'unavailable';
   summaryHeadline: string;
   summaryDetail: string;
   distanceDelta: number | null;
@@ -183,6 +184,7 @@ export interface SimulationResult {
   serverStatus?: string;
   serverError?: string | null;
   stopReason?: string | null;
+  agentFailures?: { agent: string; code: string }[];
   participantCount?: number;
   gridSnapshot: GridConfig;
   priorities: MissionPriorities;
@@ -194,6 +196,7 @@ export interface SimulationResult {
   baselineProposal: AgentProposal;
   selectedProposal: AgentProposal | null;
   debateLog: DebateEntry[];
+  debateHistoryStatus?: 'loading' | 'partial' | 'unavailable';
   verdict: JudgeVerdict;
   comparison: BaselineComparison;
 }

@@ -25,7 +25,7 @@ export const SAVED_MISSIONS_STORAGE_KEY = 'robodebate_saved_missions_v1';
 
 export function estimateDebateRounds(sim: SimulationResult): number {
   if (!sim.verdict.feasible) return 0;
-  const distinctRounds = new Set(sim.debateLog.map((e) => e.roundNumber));
+  const distinctRounds = new Set(sim.debateLog.map((e) => e.roundNumber).filter((round) => round > 0));
   return distinctRounds.size;
 }
 

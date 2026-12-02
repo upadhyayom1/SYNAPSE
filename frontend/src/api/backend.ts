@@ -4,6 +4,7 @@ import {
   buildAgentConfigs,
   buildServerPreviewSimulation,
   hydrateArchivedDebateToRecord,
+  eventsToDebateLog,
   roleForAgentId,
   visualGridToWireGrid,
   type AuthResponse,
@@ -301,6 +302,35 @@ export async function runServerNavigationPreview(params: {
   });
 }
 
+export async function loadDebateEvents(
+  fetchPage: (cursor?: string) => Promise<Schema<'ReplayPage'>>
+): Promise<{ events: WireEvent[]; traceComplete: boolean }> {
+  const events: WireEvent[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  while (true) {
+    const page = await fetchPage(cursor);
+    events.push(...page.items.map((item) => item.event));
+    if (!page.hasMore) return { events, traceComplete: page.traceComplete === true };
+    if (!page.nextCursor || seen.has(page.nextCursor)) throw new Error('Invalid debate history cursor.');
+    seen.add(page.nextCursor);
+    cursor = page.nextCursor;
+  }
+}
+
+export async function loadCompleteDebate(sessionId: string) {
+  const [detail, results, history] = await Promise.all([
+    backendApi.getDebate(sessionId),
+    backendApi.getDebateResults(sessionId),
+    loadDebateEvents((cursor) => backendApi.getDebateEvents(sessionId, 100, cursor)),
+  ]);
+  const names = Object.fromEntries(detail.config.agents.map((agent) => [agent.agentId, agent.name]));
+  return {
+    entries: eventsToDebateLog(history.events, names, results.result?.messages),
+    traceComplete: history.traceComplete,
+  };
+}
+
 export async function hydrateDebateRecord(
   summary: RunSummary,
   indexNumber: number
@@ -310,13 +340,12 @@ export async function hydrateDebateRecord(
   if (summary.archiveStatus === 'COMMITTED') {
     results = await backendApi.getDebateResults(summary.sessionId);
   }
-  const eventsPage = await backendApi.getDebateEvents(summary.sessionId, 100).catch(() => null);
-  const events: WireEvent[] = (eventsPage?.items ?? []).map((item) => item.event);
+  const page = await backendApi.getDebateEvents(summary.sessionId, 100).catch(() => null);
   return hydrateArchivedDebateToRecord({
     summary,
     detail,
     results,
-    events,
+    events: (page?.items ?? []).map((item) => item.event),
     indexNumber,
   });
 }

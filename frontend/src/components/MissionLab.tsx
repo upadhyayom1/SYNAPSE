@@ -88,7 +88,7 @@ interface MissionLabProps {
   isDebatePlaying: boolean;
   onToggleDebatePlay: () => void;
   onStepDebate: (delta: number) => void;
-  onReplayDebateRound: (roundNumber: 1 | 2 | 3 | 4) => void;
+  onReplayDebateRound: (roundNumber: number) => void;
   onProceedToVerdict: () => void;
   layers: GridLayers;
   onToggleLayer: (layer: keyof GridLayers) => void;
@@ -231,7 +231,9 @@ export function MissionLab({
   const currentRank = STAGE_ORDER[stage];
   const canViewVerdict = canOpenMissionResult(simulation, 'verdict');
   const canReplay = canOpenMissionResult(simulation, 'replay');
-  const outcomeLabel = simulation?.verdict.feasible
+  const outcomeLabel = simulation?.stopReason === 'rebuttal_failed'
+    ? 'DEBATE INCOMPLETE'
+    : simulation?.verdict.feasible
     ? 'VERIFIED'
     : simulation?.mode === 'live_debate'
       ? simulation.verdict.serverOutcome?.replace(/_/g, ' ').toUpperCase() ??
@@ -433,7 +435,7 @@ export function MissionLab({
       {/* Main 65% Arena / 35% Contextual Information Panel Tactical Workspace */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
         {/* Left/Main 65% Tactical Arena + Integrated Bottom Dock */}
-        <main className="w-full lg:w-[65%] flex-1 min-w-0 min-h-[460px] flex flex-col">
+        <main className="w-full flex-1 min-w-0 min-h-[460px] flex flex-col">
           <TacticalGrid
             grid={grid}
             gridSize={gridSize}
@@ -480,7 +482,9 @@ export function MissionLab({
         {/* Right 35% Contextual Tactical Information Panel */}
         <aside
           aria-label="Mission stage information panel"
-          className="w-full lg:w-[35%] lg:min-w-[360px] lg:max-w-[520px] shrink-0 bg-[#191715] border-t lg:border-t-0 lg:border-l border-[#3A3026] flex flex-col min-h-0"
+          className={`w-full lg:min-w-[360px] shrink-0 bg-[#191715] border-t lg:border-t-0 lg:border-l border-[#3A3026] flex flex-col min-h-0 ${
+            stage === 'debate' || stage === 'verdict' ? 'lg:w-[48%] lg:max-w-[720px]' : 'lg:w-[35%] lg:max-w-[520px]'
+          }`}
         >
           {/* Stage Panel Header */}
           <div className="px-4 py-3 bg-[#141210] border-b border-[#3A3026] flex items-center justify-between gap-2 shrink-0">
@@ -1040,6 +1044,7 @@ export function MissionLab({
                   onToggleDebatePlay={onToggleDebatePlay}
                   onStepDebate={onStepDebate}
                   onReplayRound={onReplayDebateRound}
+                  onReloadHistory={onViewCompleteDebate}
                   canViewVerdict={canViewVerdict}
                   onSkipToVerdict={onSkipToVerdict}
                   onProceedToVerdict={onProceedToVerdict}

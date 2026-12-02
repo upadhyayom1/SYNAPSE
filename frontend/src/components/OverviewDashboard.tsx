@@ -37,7 +37,7 @@ interface OverviewDashboardProps {
 function outcomeLabel(record: MissionRecord): { text: string; tone: string } {
   const { verdict, comparison } = record.simulation;
   if (!verdict.feasible) {
-    return { text: 'INFEASIBLE', tone: 'text-[#FF8B83]' };
+    return { text: comparison.outcome === 'unavailable' ? 'NO VERDICT' : 'INFEASIBLE', tone: 'text-[#FF8B83]' };
   }
   switch (comparison.outcome) {
     case 'debate_improved':
@@ -82,8 +82,8 @@ export function OverviewDashboard({
         code: r.missionCode,
         timestamp: r.timestamp,
         role: 'judge' as const,
-        summary: `Rejected ${r.sectorCode} — sealed obstacle barrier blocked all orthogonal routes.`,
-        tag: 'GATE HALT',
+        summary: comparison.outcome === 'unavailable' ? verdict.rationaleBody : comparison.summaryHeadline,
+        tag: comparison.outcome === 'unavailable' ? 'NO VERDICT' : 'GATE HALT',
         tagTone: 'text-[#FF8B83]',
       };
     }

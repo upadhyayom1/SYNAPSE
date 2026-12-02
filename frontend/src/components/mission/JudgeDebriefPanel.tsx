@@ -93,11 +93,12 @@ export function JudgeDebriefPanel({
 
   const { verdict, comparison, selectedProposal, baselineProposal, priorities } = simulation;
   const liveDebate = simulation.mode === 'live_debate';
+  const noSelection = comparison.outcome === 'unavailable';
   const verdictStatus = verdict.serverOutcome
     ? verdict.serverOutcome.replace(/_/g, ' ').toUpperCase()
     : simulation.serverStatus === 'FAILED' || simulation.serverStatus === 'CANCELLED'
       ? simulation.serverStatus
-      : 'VERDICT UNAVAILABLE';
+      : simulation.stopReason === 'rebuttal_failed' ? 'DEBATE INCOMPLETE' : 'VERDICT UNAVAILABLE';
   const safetyWeight = 100 - priorities.efficiencyWeight;
   const roundsExecuted = estimateDebateRounds(simulation);
 
@@ -113,7 +114,8 @@ export function JudgeDebriefPanel({
   }, [verdict.feasible, sortedScores]);
 
   const confidenceLabel = useMemo(() => {
-    if (!verdict.feasible) return liveDebate ? null : 'HALTED · INFEASIBLE';
+    if (liveDebate) return null;
+    if (!verdict.feasible) return 'HALTED · INFEASIBLE';
     if (decisionMargin === null) return 'VERIFIED';
     if (decisionMargin >= 10) return `HIGH CONFIDENCE (+${decisionMargin} PTS)`;
     if (decisionMargin >= 3) return `MODERATE MARGIN (+${decisionMargin} PTS)`;
@@ -171,10 +173,10 @@ export function JudgeDebriefPanel({
 
   const criteriaChecklist = [
     { label: 'Path Validity', status: verdict.deterministicCheckPassed ? 'PASS' : 'FAIL', ok: verdict.deterministicCheckPassed },
-    { label: 'Distance', status: selectedProposal?.metrics ? `${selectedProposal.metrics.distance} stp` : 'N/A', ok: verdict.feasible },
-    { label: 'Min Clearance', status: selectedProposal?.metrics ? `${selectedProposal.metrics.minClearance}c` : 'N/A', ok: verdict.feasible },
+    { label: 'Distance', status: selectedProposal?.metrics ? `${selectedProposal.metrics.distance} ${liveDebate ? 'm' : 'steps'}` : 'N/A', ok: verdict.feasible },
+    { label: 'Min Clearance', status: selectedProposal?.metrics ? `${selectedProposal.metrics.minClearance} ${liveDebate ? 'm' : 'cells'}` : 'N/A', ok: verdict.feasible },
     { label: 'Weighted Cost', status: selectedProposal?.metrics ? selectedProposal.metrics.weightedCost.toFixed(1) : 'N/A', ok: verdict.feasible },
-    { label: 'Expanded Nodes', status: selectedProposal ? `${selectedProposal.expandedOrder.length}` : '0', ok: true },
+    { label: 'Expanded Nodes', status: selectedProposal?.metrics ? String(selectedProposal.metrics.nodesExpanded) : 'N/A', ok: true },
     { label: 'Compute Eff.', status: selectedProposal?.metrics ? `${selectedProposal.metrics.computeMs.toFixed(2)}ms` : 'N/A', ok: true },
     { label: 'User Priorities', status: `${priorities.efficiencyWeight}/${safetyWeight}`, ok: true },
     { label: 'Verification Log', status: verdict.deterministicCheckPassed ? 'LOCKED' : 'BLOCKED', ok: verdict.deterministicCheckPassed },
@@ -362,7 +364,8 @@ export function JudgeDebriefPanel({
           </div>
           <span className="text-[9px] font-mono uppercase tracking-[0.06em] text-[#C8B99F] shrink-0">
             {liveDebate
-              ? verdict.feasible ? verdictStatus : 'RUN OUTCOME'
+              ? simulation.stopReason === 'rebuttal_failed' ? 'DEBATE INCOMPLETE'
+                : verdict.feasible ? verdictStatus : 'RUN OUTCOME'
               : verdict.feasible ? 'EVALUATION COMPLETE' : 'DETERMINISTIC HALT'}
           </span>
         </div>
@@ -385,42 +388,55 @@ export function JudgeDebriefPanel({
               </span>
             )}
           </div>
-          <p className="text-[12px] text-[#F5EBD8] font-medium leading-snug">
-            {verdict.rationaleHeadline}
-          </p>
+          {verdict.rationaleHeadline !== verdictBannerTitle && (
+            <p className="text-[12px] text-[#F5EBD8] font-medium leading-snug">
+              {verdict.rationaleHeadline}
+            </p>
+          )}
           <p className="text-[11px] text-[#C8B99F] leading-relaxed">
             {verdict.rationaleBody}
           </p>
+          {(noSelection || simulation.stopReason === 'rebuttal_failed') && Boolean(simulation.agentFailures?.length) && (
+            <ul className="space-y-1 text-[11px] text-[#FFAA9F]">
+              {simulation.agentFailures?.map(({ agent, code }, index) => (
+                <li key={index}>{agent} · {code.replace(/_/g, ' ').toLowerCase()}</li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {/* Criteria Evaluated Checklist */}
         <div className="p-3 space-y-2">
-          <div className="text-[9px] font-mono uppercase tracking-[0.12em] text-[#9C8C76]">
-            CRITERIA EVALUATED BY JUDGE
-          </div>
-          <div className="grid grid-cols-2 gap-1.5 text-[10px] font-mono">
-            {criteriaChecklist.map((c) => (
-              <div
-                key={c.label}
-                className="px-2 py-1 bg-[#080706] border border-[#2B251F] flex items-center justify-between gap-1"
-              >
-                <span className="text-[#C8B99F] truncate">{c.label}</span>
-                <span
-                  className={`font-semibold shrink-0 tabular-nums ${
-                    c.ok ? 'text-[#F5EBD8]' : 'text-[#FF8B83]'
-                  }`}
-                >
-                  {c.status}
-                </span>
+          {!noSelection && (
+            <>
+              <div className="text-[9px] font-mono uppercase tracking-[0.12em] text-[#9C8C76]">
+                CRITERIA EVALUATED BY JUDGE
               </div>
-            ))}
-          </div>
+              <div className="grid grid-cols-2 gap-1.5 text-[10px] font-mono">
+                {criteriaChecklist.map((c) => (
+                  <div
+                    key={c.label}
+                    className="px-2 py-1 bg-[#080706] border border-[#2B251F] flex items-center justify-between gap-1"
+                  >
+                    <span className="text-[#C8B99F] truncate">{c.label}</span>
+                    <span
+                      className={`font-semibold shrink-0 tabular-nums ${
+                        c.ok ? 'text-[#F5EBD8]' : 'text-[#FF8B83]'
+                      }`}
+                    >
+                      {c.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
 
           {/* Priority-Weighted Rubric Scores */}
           {sortedScores.length > 0 && (
             <div className="pt-1 space-y-1.5">
               <div className="flex items-center justify-between text-[9px] font-mono uppercase text-[#9C8C76]">
-                <span>WEIGHTED RUBRIC SCORES</span>
+                <span>{noSelection ? 'VERIFIED CANDIDATE SCORES' : 'WEIGHTED RUBRIC SCORES'}</span>
                 <span>CLICK TO FOCUS ROUTE</span>
               </div>
               {sortedScores.map((sc) => {
@@ -475,6 +491,11 @@ export function JudgeDebriefPanel({
       </section>
 
       {/* Multi-Agent vs Single-Agent Baseline Benchmark Comparison */}
+      {noSelection ? (
+        <p className="border border-[#3A3026] p-3 text-[11px] text-[#C8B99F]">
+          {comparison.summaryHeadline}
+        </p>
+      ) : (
       <section
         aria-label="Baseline benchmark comparison"
         className="bg-[#090909] border border-[#3A3026] overflow-hidden"
@@ -612,24 +633,24 @@ export function JudgeDebriefPanel({
                   {
                     label: 'Expanded Nodes',
                     ma: String(
-                      simulation.efficiencyInitial.expandedOrder.length +
-                        simulation.safetyInitial.expandedOrder.length
+                      (simulation.efficiencyInitial.metrics?.nodesExpanded ?? 0) +
+                        (simulation.safetyInitial.metrics?.nodesExpanded ?? 0)
                     ),
-                    base: String(baselineProposal.expandedOrder.length),
+                    base: String((baselineProposal.metrics?.nodesExpanded ?? 0)),
                     delta: `+${
-                      simulation.efficiencyInitial.expandedOrder.length +
-                      simulation.safetyInitial.expandedOrder.length -
-                      baselineProposal.expandedOrder.length
+                      (simulation.efficiencyInitial.metrics?.nodesExpanded ?? 0) +
+                      (simulation.safetyInitial.metrics?.nodesExpanded ?? 0) -
+                      (baselineProposal.metrics?.nodesExpanded ?? 0)
                     }`,
                     tone: 'text-[#C8B99F]',
                   },
-                  {
+                  ...(!liveDebate ? [{
                     label: 'Decision Latency',
                     ma: `${multiAgentLatencyMs} ms`,
                     base: `${baselineLatencyMs} ms`,
                     delta: `+${multiAgentLatencyMs - baselineLatencyMs} ms`,
                     tone: 'text-[#F7B955]',
-                  },
+                  }] : []),
                 ].map((r) => (
                   <tr key={r.label}>
                     <td className="py-1.5 px-2 font-sans text-[#C8B99F]">{r.label}</td>
@@ -643,6 +664,7 @@ export function JudgeDebriefPanel({
           </div>
         </div>
       </section>
+      )}
 
       {/* Primary Stage 04 -> Stage 05 Transition CTA */}
       {stage === 'verdict' && verdict.feasible && (
@@ -669,7 +691,7 @@ export function JudgeDebriefPanel({
         >
           <span className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.1em] text-[#F5EBD8]">
             <FileText className="w-3.5 h-3.5 text-[#F2E4C6]" aria-hidden="true" />
-            <span>Mission Debrief Dossier ({simulation.runId})</span>
+            <span>Mission debrief</span>
           </span>
           <span className="text-[10px] font-mono text-[#C8B99F]">
             {debriefExpanded ? 'HIDE' : 'EXPAND'}
@@ -940,7 +962,7 @@ export function JudgeDebriefPanel({
       )}
 
       {/* Deterministic Gate Badge */}
-      <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#080706] border border-[#2B251F] text-[10px] font-mono">
+      {!noSelection && <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#080706] border border-[#2B251F] text-[10px] font-mono">
         <span className="text-[#9C8C76]">DETERMINISTIC VERIFICATION GATE</span>
         <span
           className={`inline-flex items-center gap-1 ${
@@ -954,7 +976,7 @@ export function JudgeDebriefPanel({
           )}
           <span>{verdict.deterministicCheckPassed ? 'PASS · 0 COLLISIONS' : 'BLOCKED'}</span>
         </span>
-      </div>
+      </div>}
     </div>
   );
 }
