@@ -22,6 +22,7 @@ from app.agents.provider import (
 )
 from app.core.config import Settings, get_settings
 from app.prompts import build_phase_messages
+from app.prompts.common import compact_candidate_summary, wrap_untrusted_block
 from app.schemas.agent import ExecutionBudget, SafeAgentError, UsageMetrics
 from app.schemas.common import DebatePhase, ExecutionStatus, RoboBaseModel, utc_now
 from app.schemas.debate import (
@@ -219,7 +220,7 @@ class BoundedAgentRuntime(AgentRuntime):
 
         import json
 
-        field_keys = list(schema.model_fields.keys())
+        field_keys = list(schema.model_json_schema(by_alias=True)["properties"])
         enum_hint = ""
         if schema is _DebateFinalization:
             enum_hint = (
@@ -230,7 +231,10 @@ class BoundedAgentRuntime(AgentRuntime):
         finalize_prompt = HumanMessage(
             content=(
                 f"Return ONLY a single valid JSON object matching schema {schema.__name__} "
-                f"with camelCase/snake_case keys {json.dumps(field_keys)}.{enum_hint} "
+                f"with keys {json.dumps(field_keys)}.{enum_hint} "
+                "Use an empty claims array unless submitting structured claims. "
+                "Each claim requires targetCandidateId, environmentRevision, metricName, "
+                "statement, and evidenceId. Use claimedValue and unit for numeric claims. "
                 "Do not call tools or add hidden reasoning."
             )
         )
@@ -357,8 +361,44 @@ class BoundedAgentRuntime(AgentRuntime):
                 )
 
             ctx = ToolExecutionContext.from_request(request, navigation=self._navigation)
-            permitted_tools = self._tool_registry.get_tools_for_phase(ctx)
             messages = build_phase_messages(request)
+            if client.supports_strict_groq_output and request.phase in {
+                DebatePhase.ARGUMENT, DebatePhase.CHALLENGE, DebatePhase.REBUTTAL,
+            }:
+                # The barrier already distributed verified data. A single structured
+                # turn avoids redundant read-only tool calls and a second completion.
+                snapshots = {
+                    candidate.candidate_id: candidate
+                    for candidate in (*request.own_candidates, *request.public_candidates)
+                }
+                messages.append(HumanMessage(content=(
+                    "Use the verified route summaries below. "
+                    "Request a rebuttal or further round through requestedAction. "
+                    "If there are no incoming challenges in REBUTTAL, compare your route "
+                    "with a named competitor, set targetCandidateId to that route, and "
+                    "cite verified evidence for the comparison. "
+                    "If there are challenges, address one directly.\n"
+                    + "\n".join(
+                        wrap_untrusted_block(
+                            "verified_route", compact_candidate_summary(candidate)
+                        )
+                        for candidate in snapshots.values()
+                    )
+                )))
+                return await self._finalize_debate_phase(
+                    request=request,
+                    ctx=ctx,
+                    client=client,
+                    messages=messages,
+                    last_ai_msg=None,
+                    usage=usage,
+                    budget=budget,
+                    started_at=started_at,
+                    started_perf=started_perf,
+                    tool_records=tool_records,
+                )
+
+            permitted_tools = self._tool_registry.get_tools_for_phase(ctx)
             last_ai_msg: AIMessage | None = None
 
             # Step A: Bounded tool-execution loop

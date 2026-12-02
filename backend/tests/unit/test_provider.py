@@ -7,6 +7,7 @@ import asyncio
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import tool
+from langchain_groq import ChatGroq
 from pydantic import BaseModel, SecretStr
 
 from app.agents.provider import (
@@ -180,6 +181,44 @@ async def test_timeout_enforced_and_structured_output_parsed() -> None:
 
     with pytest.raises(StructuredOutputParseError):
         await ok_client.ainvoke_structured([HumanMessage(content="bad json")], _SampleOut)
+
+
+@pytest.mark.parametrize(
+    ("model_id", "mode"),
+    [("openai/gpt-oss-120b", "json_schema"), ("other-groq-model", "json_object")],
+)
+async def test_groq_finalization_schema_and_parse_failure(monkeypatch, model_id, mode) -> None:
+    chat = ChatGroq(model=model_id, api_key=SecretStr("gsk_dummy_test_key"))
+    calls = 0
+
+    async def create(**kwargs):
+        nonlocal calls
+        calls += 1
+        response_format = kwargs["response_format"]
+        assert response_format["type"] == mode
+        if mode == "json_schema":
+            definition = response_format["json_schema"]
+            assert definition["strict"] is True
+            assert set(definition["schema"]["required"]) == {"answer", "score"}
+        contents = ['{"answer":"ok","score":9}', '{"answer":"sensitive raw model text"}']
+        return {
+            "choices": [
+                {"message": {"role": "assistant", "content": contents[calls - 1]},
+                 "finish_reason": "stop"}
+            ]
+        }
+
+    monkeypatch.setattr(chat.async_client, "create", create)
+    client = LLMProviderClient(
+        primary_model=chat, primary_provider="groq", primary_model_id=model_id,
+    )
+    messages = [HumanMessage(content="Return JSON.")]
+    valid = await client.ainvoke_structured(messages, _SampleOut)
+    assert valid.structured_output == _SampleOut(answer="ok", score=9)
+    with pytest.raises(StructuredOutputParseError, match=r"score \(missing\)") as error:
+        await client.ainvoke_structured(messages, _SampleOut)
+    assert "sensitive raw model text" not in str(error.value)
+    assert calls == 2
 
 
 async def test_cancellation_propagates_cleanly() -> None:

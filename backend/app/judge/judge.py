@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import time
 from typing import Any
 
@@ -26,8 +25,6 @@ from app.schemas.judge import (
 )
 from app.schemas.navigation import PathResultAdapter
 from app.schemas.orchestration import ChallengeRecord, DebateConfig, RecordedArgument
-
-logger = logging.getLogger(__name__)
 
 
 def _extract_usage(
@@ -127,7 +124,6 @@ class LangChainJudgeModel:
                 if isinstance(response, dict) and "parsed" in response:
                     raw_msg = response.get("raw")
                     parsed = response.get("parsed")
-                    parsing_error = response.get("parsing_error")
                     usage = _extract_usage(
                         raw_msg, model_profile=model_profile, elapsed_ms=elapsed_ms
                     )
@@ -146,7 +142,7 @@ class LangChainJudgeModel:
                         usage=usage,
                         failed_model_calls=1,
                         raw_text=raw_text,
-                        error=f"Structured output parsing error: {parsing_error}",
+                        error="The judge response did not match the decision schema.",
                     )
                 if isinstance(response, JudgeRawDecision):
                     return JudgeModelCallResult(
@@ -174,10 +170,28 @@ class LangChainJudgeModel:
                     error=f"Judge model timed out after {timeout_s:.1f}s.",
                 )
             except Exception as exc:
-                # Attempt plain JSON invocation fallback if with_structured_output is unsupported
-                logger.debug(
-                    "with_structured_output failed (%s); attempting JSON parse fallback.",
-                    type(exc).__name__,
+                from app.agents.provider import classify_provider_error
+
+                error = classify_provider_error(
+                    exc, provider=model_profile.provider, model_id=model_profile.model_id
+                )
+                status = error.status_code
+                reason = f"HTTP {status}" if status is not None else error.code
+                retry_after_s = None
+                if error.code == "PROVIDER_RATE_LIMIT":
+                    retry_after_s = (
+                        10.0 if error.retry_after_s is None else error.retry_after_s + 0.5
+                    )
+                return JudgeModelCallResult(
+                    decision=None,
+                    usage=_extract_usage(
+                        None,
+                        model_profile=model_profile,
+                        elapsed_ms=(time.perf_counter() - started) * 1000.0,
+                    ),
+                    failed_model_calls=1,
+                    error=f"Judge provider request failed ({reason}).",
+                    retry_after_s=retry_after_s,
                 )
 
         # Direct JSON invocation (primary path for local Ollama MLX runner and fallback otherwise)
@@ -289,7 +303,14 @@ class JudgeEvaluator:
         repair_attempted = False
         max_attempts = min(2, config.judge.max_judge_calls, remaining_judge_budget)
 
+        deadline = time.monotonic() + timeout_s
+        profile = config.judge.model_profile
+        fallback_reason: str | None = None
         for attempt_idx in range(max_attempts):
+            remaining_s = deadline - time.monotonic()
+            if remaining_s <= 0:
+                validation_errors.append("Judge time budget exhausted.")
+                break
             is_repair = attempt_idx > 0
             if is_repair:
                 repair_attempted = True
@@ -308,8 +329,8 @@ class JudgeEvaluator:
                 call_res = await self._model_port.evaluate(
                     system_prompt=sys_prompt,
                     user_prompt=user_prompt,
-                    model_profile=config.judge.model_profile,
-                    timeout_s=min(timeout_s, config.judge.model_profile.timeout_s),
+                    model_profile=profile,
+                    timeout_s=min(remaining_s, profile.timeout_s),
                 )
             except Exception as exc:
                 cumulative_usage = _merge_usage(
@@ -326,7 +347,7 @@ class JudgeEvaluator:
                     candidates,
                     config.judge,
                     environment_revision=env_rev,
-                    fallback_reason=f"Judge model raised {type(exc).__name__}: {exc}",
+                    fallback_reason=f"Judge model request failed ({type(exc).__name__}).",
                     validation_errors=validation_errors,
                     repair_attempted=repair_attempted,
                     usage=cumulative_usage,
@@ -334,6 +355,10 @@ class JudgeEvaluator:
                 )
 
             cumulative_usage = _merge_usage(cumulative_usage, call_res.usage)
+            if fallback_reason:
+                cumulative_usage = cumulative_usage.model_copy(update={
+                    "fallback_used": True, "fallback_reason": fallback_reason,
+                })
             if is_repair:
                 cumulative_usage = cumulative_usage.model_copy(
                     update={"repair_attempts": max(cumulative_usage.repair_attempts, attempt_idx)}
@@ -342,6 +367,20 @@ class JudgeEvaluator:
             if call_res.decision is None:
                 err_msg = call_res.error or "Judge model returned no structured decision."
                 validation_errors = [err_msg]
+                delay = call_res.retry_after_s
+                if delay is not None and attempt_idx + 1 < max_attempts:
+                    if profile.fallback_provider and profile.fallback_model_id:
+                        fallback_reason = err_msg
+                        profile = profile.model_copy(update={
+                            "provider": profile.fallback_provider,
+                            "model_id": profile.fallback_model_id,
+                            "fallback_provider": None,
+                            "fallback_model_id": None,
+                        })
+                    elif delay < deadline - time.monotonic():
+                        await asyncio.sleep(delay)
+                    else:
+                        break
                 continue
 
             validation_errors = validate_judge_decision(
@@ -403,7 +442,7 @@ class JudgeEvaluator:
             config.judge,
             environment_revision=env_rev,
             fallback_reason=(
-                "AI judge failed validation after bounded repair: " + "; ".join(validation_errors)
+                "AI judge could not return a validated decision: " + "; ".join(validation_errors)
             ),
             validation_errors=validation_errors,
             repair_attempted=repair_attempted,

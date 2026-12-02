@@ -6,6 +6,8 @@ import json
 from datetime import timedelta
 
 from langchain_core.messages import AIMessage
+from langchain_groq import ChatGroq
+from pydantic import SecretStr
 
 from app.agents.provider import FakeChatModel, LLMProviderClient
 from app.agents.runtime import BoundedAgentRuntime
@@ -20,6 +22,7 @@ from app.schemas import (
     PlannerType,
     utc_now,
 )
+from tests.fixtures.scenarios import make_path_result
 from tests.unit.test_tools import FakeNavigationPort
 
 
@@ -93,6 +96,51 @@ async def test_runtime_happy_path_tool_loop_and_structured_finalization() -> Non
     assert result.usage.tool_calls == 1
     assert result.usage.total_tokens == 160
     assert result.trace.status == ExecutionStatus.SUCCESS
+
+
+async def test_groq_comparative_rebuttal_uses_one_structured_call(monkeypatch) -> None:
+    peer = make_path_result(
+        candidate_id="peer-route", agent_id="peer", objective=ObjectiveType.SAFETY
+    )
+    evidence = peer.verification
+    assert evidence
+    chat = ChatGroq(model="openai/gpt-oss-120b", api_key=SecretStr("gsk_dummy_test_key"))
+    calls = []
+
+    async def create(**kwargs):
+        calls.append(kwargs)
+        assert "tools" not in kwargs
+        assert kwargs["response_format"]["json_schema"]["strict"] is True
+        assert evidence.evidence_id in str(kwargs["messages"])
+        return {"choices": [{"finish_reason": "stop", "message": {
+            "role": "assistant",
+            "content": json.dumps({
+                "argumentType": "concession",
+                "targetCandidateId": peer.candidate_id,
+                "targetAgentId": peer.agent_id,
+                "summary": "The competing route meets the verified mission constraints.",
+                "evidenceIds": [evidence.evidence_id],
+            }),
+        }}]}
+
+    monkeypatch.setattr(chat.async_client, "create", create)
+    client = LLMProviderClient(
+        primary_model=chat, primary_provider="groq", primary_model_id="openai/gpt-oss-120b",
+    )
+    runtime = BoundedAgentRuntime(
+        navigation=FakeNavigationPort(), settings=_settings(),
+        provider_overrides={"agent_eff": client},
+    )
+    request = _proposal_request().model_copy(update={
+        "phase": DebatePhase.REBUTTAL,
+        "public_candidates": [peer],
+        "evidence_catalog": {evidence.evidence_id: evidence},
+    })
+    result = await runtime.execute(request)
+    assert result.status == ExecutionStatus.SUCCESS
+    assert result.argument and result.argument.evidence_ids == [evidence.evidence_id]
+    assert len(calls) == result.usage.model_calls == 1
+    assert not result.trace.tool_calls
 
 
 async def test_runtime_repairs_malformed_structured_output_once() -> None:

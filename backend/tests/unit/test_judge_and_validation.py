@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
 from app.evaluation import evaluate_candidates
 from app.judge import JudgeEvaluator, LangChainJudgeModel, validate_judge_decision
+from app.orchestration.ports import JudgeModelCallResult
+from app.schemas.agent import ModelProfile, UsageMetrics
 from app.schemas.common import ObjectiveType, utc_now
 from app.schemas.evidence import EvidenceRecord
 from app.schemas.judge import JudgeDecisionOutcome, JudgeRawDecision
@@ -79,6 +82,38 @@ def _setup_eval():
         environment_summary=cfg.environment_summary,
     )
     return cfg, cands, evs, summary
+
+
+@pytest.mark.parametrize("has_backup", [False, True])
+async def test_judge_handles_rate_limit_within_call_and_time_budget(has_backup: bool) -> None:
+    cfg, candidates, evidence, summary = _setup_eval()
+    cfg.judge.model_profile = ModelProfile(
+        provider="groq",
+        fallback_provider="gemini" if has_backup else None,
+        fallback_model_id="gemini-test" if has_backup else None,
+    )
+    providers = []
+    backup = FakeJudgeModel()
+
+    class RateLimitedJudge:
+        async def evaluate(self, **kwargs):
+            model_profile = kwargs["model_profile"]
+            providers.append(model_profile.provider)
+            if model_profile.provider == "groq":
+                return JudgeModelCallResult(
+                    decision=None, usage=UsageMetrics(model_calls=1),
+                    error="Judge provider request failed (HTTP 429).", retry_after_s=300.0,
+                )
+            return await backup.evaluate(**kwargs)
+
+    result = await JudgeEvaluator(RateLimitedJudge()).decide(
+        config=cfg, summary=summary, candidates=candidates, evidence_store=evidence,
+        messages=[], challenges=[], remaining_judge_budget=2, timeout_s=2.0,
+    )
+    assert result.selected_candidate_id == summary.ranked_candidates[0].candidate_id
+    assert result.fallback_used is not has_backup
+    assert providers == (["groq", "gemini"] if has_backup else ["groq"])
+    assert result.judge_usage.fallback_used is has_backup
 
 
 async def test_judge_rejects_invalid_candidate_and_repairs_or_falls_back() -> None:

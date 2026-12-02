@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -522,6 +523,13 @@ class LLMProviderClient:
         self._max_retries = max_retries
         self._base_backoff_s = base_backoff_s
 
+    @property
+    def supports_strict_groq_output(self) -> bool:
+        return (
+            self._primary_model.__class__.__name__ == "ChatGroq"
+            and self._primary_model_id in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
+        )
+
     def _effective_timeout(self, timeout_s: float | None, deadline_utc: datetime | None) -> float:
         chosen = timeout_s if timeout_s is not None else self._timeout_s
         if deadline_utc is None:
@@ -560,6 +568,20 @@ class LLMProviderClient:
                 raise
             except StructuredOutputParseError:
                 raise
+            except OutputParserException as exc:
+                cause = exc.__cause__
+                fields = (
+                    ", ".join(
+                        ".".join(map(str, error["loc"])) + " (" + error["type"] + ")"
+                        for error in cause.errors()[:8]
+                    )
+                    if isinstance(cause, ValidationError)
+                    else ""
+                )
+                detail = f": {fields}" if fields else ""
+                raise StructuredOutputParseError(
+                    f"Invalid structured model response{detail}"
+                ) from exc
             except Exception as exc:
                 classified = classify_provider_error(exc, provider=provider, model_id=model_id)
                 last_error = classified
@@ -722,7 +744,12 @@ class LLMProviderClient:
                     )
                 return model.ainvoke(call_msgs)
             if model_cls == "ChatGroq":
-                runnable = model.with_structured_output(schema, method="json_mode")
+                if model.model_name in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
+                    runnable = model.with_structured_output(
+                        schema, method="json_schema", strict=True
+                    )
+                else:
+                    runnable = model.with_structured_output(schema, method="json_mode")
             else:
                 runnable = model.with_structured_output(schema)
             return runnable.ainvoke(msg_list)
@@ -829,6 +856,8 @@ class LLMProviderFactory:
                 "request_timeout": profile.timeout_s,
                 "max_retries": 0,
             }
+            if model_id in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
+                kwargs["reasoning_effort"] = "low"
             if profile.seed is not None:
                 kwargs["model_kwargs"] = {"seed": profile.seed}
             return ChatGroq(**kwargs)
