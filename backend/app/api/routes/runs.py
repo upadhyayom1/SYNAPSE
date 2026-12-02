@@ -10,7 +10,6 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import Field
 from pymongo import ReturnDocument
-from redis.exceptions import RedisError
 
 from app.api.dependencies import Cache, Config, Mongo, rate_limit
 from app.api.errors import ApiError
@@ -646,12 +645,7 @@ async def replay(db, store, kind, row, cursor, limit):
     if position is not None:
         validate_cursor(position)
     manifest = row.get("archive")
-    try:
-        state = await store.state(kind, sid)
-    except RedisError:
-        if not manifest:
-            raise
-        state = {}
+    state = await store.state(kind, sid) if not manifest else {}
     if state:
         stream = store.key(kind, sid, "events")
         if position and not await store.redis.xrange(stream, min=position, max=position, count=1):

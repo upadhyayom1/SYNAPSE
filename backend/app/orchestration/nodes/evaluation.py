@@ -8,7 +8,7 @@ from typing import Any
 from langgraph.runtime import Runtime
 
 from app.evaluation.ranking import evaluate_candidates
-from app.judge.policy import build_no_candidate_verdict
+from app.judge.policy import build_deterministic_fallback_verdict, build_no_candidate_verdict
 from app.orchestration.budgets import (
     available_model_calls,
     make_operation_id,
@@ -145,7 +145,7 @@ def route_after_round_decision(state: DebateGraphState) -> str:
     stop_reason = state.get("stop_reason")
     if stop_reason is None:
         return "round_start"
-    if stop_reason in (StopReason.CANCELLED.value, StopReason.REBUTTAL_FAILED.value):
+    if stop_reason == StopReason.CANCELLED.value:
         return "finalize"
     return "evaluation"
 
@@ -229,12 +229,13 @@ async def judge_node(
         runtime,
         phase=OrchestrationPhase.JUDGE,
     )
-    if abort:
+    if abort and ctrl_patch.get("stop_reason") != StopReason.DEADLINE_EXCEEDED.value:
         return ctrl_patch
 
+    # Preserve any control events recorded before the scoring-only deadline fallback.
     config = parse_config(state)
     ledger = parse_ledger(state)
-    emitter = build_emitter(state, runtime)
+    emitter = build_emitter({**state, **ctrl_patch}, runtime)
     env_rev = config.environment_summary.environment_revision
 
     candidates = {
@@ -275,22 +276,39 @@ async def judge_node(
             available_model_calls(ledger, config.budgets, reserve_judge_calls=False),
         ),
     )
-    remaining_s = max(
-        1.0,
-        (datetime.fromisoformat(state["deadline_at"]) - utc_now()).total_seconds(),
+    remaining_s = (datetime.fromisoformat(state["deadline_at"]) - utc_now()).total_seconds()
+    incomplete_rebuttal = (
+        config.experiment_mode == ExperimentMode.COMPETITIVE_DEBATE
+        and config.budgets.require_rebuttal_round
+        and not state.get("rebuttal_satisfied", False)
     )
-
-    evaluator = JudgeEvaluator(runtime.context.judge_model)
-    verdict = await evaluator.decide(
-        config=config,
-        summary=summary,
-        candidates=candidates,
-        evidence_store=evidence_store,
-        messages=messages,
-        challenges=challenges,
-        remaining_judge_budget=rem_judge_calls,
-        timeout_s=remaining_s,
-    )
+    if abort or remaining_s <= 0:
+        verdict = build_deterministic_fallback_verdict(
+            summary,
+            candidates,
+            config.judge,
+            environment_revision=env_rev,
+            fallback_reason="The mission deadline expired before the AI judge could evaluate.",
+        )
+    else:
+        verdict = await JudgeEvaluator(runtime.context.judge_model).decide(
+            config=config,
+            summary=summary,
+            candidates=candidates,
+            evidence_store=evidence_store,
+            messages=messages,
+            challenges=challenges,
+            remaining_judge_budget=rem_judge_calls,
+            timeout_s=remaining_s,
+        )
+    if incomplete_rebuttal:
+        verdict = verdict.model_copy(update={
+            "rationale": "The required evidence-backed rebuttal did not complete. "
+            "This assessment uses verified routes and the available debate record. "
+            + verdict.rationale,
+            "debate_influenced_outcome": False,
+            "debate_influence_summary": "The debate stopped before a substantive rebuttal.",
+        })
 
     judge_op_id = make_operation_id(
         config.session_id,
@@ -332,15 +350,16 @@ async def judge_node(
     ):
         patch["stop_reason"] = StopReason.BASELINE_COMPLETED.value
 
-    if verdict.fallback_used:
-        patch["is_degraded"] = True
-        patch["degraded_reasons"] = [
-            f"AI judge degraded to deterministic fallback: {verdict.fallback_reason}"
-        ]
-
     for k, v in ctrl_patch.items():
         if k != "phase":
             patch[k] = v
+    if incomplete_rebuttal or verdict.fallback_used:
+        patch["is_degraded"] = True
+    if verdict.fallback_used:
+        patch["degraded_reasons"] = [
+            *patch.get("degraded_reasons", []),
+            f"AI judge degraded to deterministic fallback: {verdict.fallback_reason}",
+        ]
     patch.update(emitter_state_patch(emitter))
     return patch
 

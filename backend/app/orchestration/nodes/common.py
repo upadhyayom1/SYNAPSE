@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from langgraph.runtime import Runtime
@@ -250,7 +250,6 @@ async def invoke_agent_safely(
             bool(emitter.publish_failures),
         )
 
-    effective_timeout = max(0.05, min(call_timeout_s, remaining_deadline_s))
     async with deps.concurrency_semaphore:
         if await deps.control.is_cancelled(request.session_id, request.attempt):
             return (
@@ -283,9 +282,18 @@ async def invoke_agent_safely(
             },
         )
 
+        started_at = utc_now()
+        effective_timeout = max(
+            0.0, min(call_timeout_s, (deadline_dt - started_at).total_seconds())
+        )
+        bounded_request = request.model_copy(update={
+            "budget": request.budget.model_copy(update={
+                "deadline_utc": started_at + timedelta(seconds=effective_timeout),
+            }),
+        })
         try:
             result = await asyncio.wait_for(
-                deps.runtime.execute(request), timeout=effective_timeout
+                deps.runtime.execute(bounded_request), timeout=effective_timeout
             )
             return (
                 result,

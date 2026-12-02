@@ -122,15 +122,24 @@ async def test_insufficient_proposals_degraded_and_failed_outcomes() -> None:
 async def test_non_substantive_rebuttal_marks_degraded_and_stops() -> None:
     """Generic statements without challenge links or evidence cannot satisfy Round 1 rebuttal."""
     cfg = make_debate_config(agent_count=3)
-    rt = FakeAgentRuntime(non_substantive_rebuttal=True)
-    res = await run_debate(
-        cfg, rt, RecordingEventSink(), InProcessControlPort(), judge_model=FakeJudgeModel()
-    )
+    for judge in (FakeJudgeModel(), None):
+        runtime = FakeAgentRuntime(non_substantive_rebuttal=True)
+        sink = RecordingEventSink()
+        result = await run_debate(
+            cfg, runtime, sink, InProcessControlPort(), judge_model=judge
+        )
 
-    assert res.rebuttal_satisfied is False
-    assert res.stop_reason == StopReason.REBUTTAL_FAILED
-    assert res.status == DebateStatus.COMPLETED_DEGRADED
-    assert res.is_degraded is True
+        assert result.rebuttal_satisfied is False
+        assert result.stop_reason == StopReason.REBUTTAL_FAILED
+        assert result.status == DebateStatus.COMPLETED_DEGRADED
+        assert result.is_degraded is True
+        assert result.verdict is not None
+        assert result.verdict.fallback_used is (judge is None)
+        assert result.verdict.debate_influenced_outcome is False
+        assert result.selected_candidate_id
+        assert result.candidates[result.selected_candidate_id].verification.valid
+        assert "required evidence-backed rebuttal did not complete" in result.verdict.rationale
+        assert sink.event_types.count("judge.verdict") == 1
 
 
 async def test_no_challenges_triggers_comparative_critique_without_inventing_disputes() -> None:

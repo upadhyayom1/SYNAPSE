@@ -54,16 +54,16 @@ def _route_after_round_start(state: DebateGraphState) -> str:
     if stop_reason == StopReason.CANCELLED.value:
         return "finalize"
     if stop_reason is not None:
-        if state["round"] == 1 and not state.get("rebuttal_satisfied", False):
-            return "finalize"
         return "evaluation"
     return "argument_dispatch"
 
 
 def _route_after_rebuttal_barrier(state: DebateGraphState) -> str:
     stop_reason = state.get("stop_reason")
-    if stop_reason in (StopReason.CANCELLED.value, StopReason.REBUTTAL_FAILED.value):
+    if stop_reason == StopReason.CANCELLED.value:
         return "finalize"
+    if stop_reason == StopReason.REBUTTAL_FAILED.value:
+        return "evaluation"
     return "refinement_dispatch"
 
 
@@ -161,7 +161,11 @@ def build_debate_graph(
     builder.add_conditional_edges(
         "rebuttal_barrier",
         _route_after_rebuttal_barrier,
-        {"refinement_dispatch": "refinement_dispatch", "finalize": "finalize"},
+        {
+            "refinement_dispatch": "refinement_dispatch",
+            "evaluation": "evaluation",
+            "finalize": "finalize",
+        },
     )
 
     builder.add_conditional_edges(

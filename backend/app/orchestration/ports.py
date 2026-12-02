@@ -154,6 +154,7 @@ class JudgeModelCallResult:
     failed_model_calls: int = 0
     raw_text: str | None = None
     error: str | None = None
+    retry_after_s: float | None = None
 
 
 @runtime_checkable

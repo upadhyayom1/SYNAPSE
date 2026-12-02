@@ -416,6 +416,8 @@ async def test_http_accounts_worker_events_archive_and_benchmark(platform, recor
             samples.append((monotonic() - started) * 1000)
         record_property("http_state_p95_ms_20_requests", round(sorted(samples)[18], 2))
 
+        page = (await owner.get(f"{base}/events", params={"limit": 3})).json()
+        assert page["source"] == "mongo" and page["hasMore"]
         sid = base.rsplit("/", 1)[-1]
         async for key in platform.store.redis.scan_iter(
             match=f"{platform.store.prefix}:debate:{{{sid}}}:*"
@@ -427,8 +429,6 @@ async def test_http_accounts_worker_events_archive_and_benchmark(platform, recor
             durable["result"] == result["result"]
             and durable["humanChoice"]["candidateId"] == winning
         )
-        page = (await owner.get(f"{base}/events", params={"limit": 3})).json()
-        assert page["source"] == "mongo" and page["hasMore"]
         following = (
             await owner.get(f"{base}/events", params={"cursor": page["nextCursor"]})
         ).json()
@@ -777,7 +777,8 @@ async def test_real_provider_http_end_to_end(platform):
         assert result["status"] == "COMPLETED" and result["traceComplete"], diagnostic
         assert debate["rebuttalSatisfied"], diagnostic
         assert len(result["result"]["initialProposals"]) >= 2
-        assert not result["result"]["verdict"]["fallbackUsed"]
+        verdict = debate["verdict"]
+        assert not verdict["fallbackUsed"], verdict.get("fallbackReason")
         assert result["result"]["selectedCandidateId"]
 
 

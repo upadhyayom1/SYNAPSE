@@ -146,8 +146,6 @@ def fan_out_rebuttals(state: DebateGraphState) -> list[Send] | str:
     if stop_reason == StopReason.CANCELLED.value:
         return "finalize"
     if stop_reason is not None:
-        if state["round"] == 1 and not state.get("rebuttal_satisfied", False):
-            return "finalize"
         return "evaluation"
 
     config = parse_config(state)
@@ -360,6 +358,7 @@ async def rebuttal_barrier_node(
                     validated_rec,
                     incoming_challenges=incoming_for_agent,
                     comparative_critique_mode=comparative_mode,
+                    candidates=candidates,
                 )
 
                 if is_substantive:

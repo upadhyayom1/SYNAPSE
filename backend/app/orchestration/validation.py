@@ -357,6 +357,7 @@ def is_substantive_rebuttal_message(
     *,
     incoming_challenges: dict[str, ChallengeRecord],
     comparative_critique_mode: bool,
+    candidates: dict[str, PathResultAdapter],
 ) -> bool:
     """
     Determine whether a rebuttal Argument satisfies the substantive rebuttal requirement.
@@ -393,9 +394,19 @@ def is_substantive_rebuttal_message(
         return has_valid_claim or has_evidence
 
     if comparative_critique_mode:
-        targets_other = (
-            msg.target_agent_id is not None and msg.target_agent_id != msg.speaker_id
-        ) or (msg.target_candidate_id is not None)
-        return targets_other and (has_valid_claim or has_evidence)
+        target_id = msg.target_candidate_id
+        peer_evidence = {
+            candidate.verification.evidence_id
+            for candidate in candidates.values()
+            if candidate.agent_id != msg.speaker_id
+            and candidate.verification is not None
+            and (
+                candidate.candidate_id == target_id
+                if target_id is not None
+                else candidate.agent_id == msg.target_agent_id
+            )
+        }
+        cited_evidence = set(msg.evidence_ids) | {c.evidence_id for c in msg.claims if c.verified}
+        return bool(peer_evidence & cited_evidence)
 
     return False
